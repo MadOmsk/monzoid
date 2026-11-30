@@ -1711,22 +1711,22 @@ describe('доходы участников', () => {
 });
 
 describe('предупреждение о темпе трат', () => {
-  it('сравнивает с лимитом на отметках месяца и отключается галочкой', async () => {
+  it('каждый день сравнивает остаток с 90% плана на оставшиеся дни и отключается галочкой', async () => {
     const { db, call } = setup();
     const { base, fund } = await ledger(call);
     const id = Number(base.split('/').pop());
     await call(1, 'PUT', `${base}/plans/2026-10`, { items: [{ fundId: fund('Еда'), amount: k(100000) }, { fundId: fund('Кафе'), amount: k(100000) }] });
     const spend = (date: string, name: string, amount: number) => call(1, 'POST', `${base}/entries`, { date, kind: 'expense', amount: k(amount), fundId: fund(name) });
     await spend('2026-10-05', 'Еда', 40000);
-    await spend('2026-10-05', 'Кафе', 25000);
+    await spend('2026-10-05', 'Кафе', 20000);
     await spend('2026-10-09', 'Кафе', 50000);
 
-    // Отметка 25% в октябре приходится на 8 число; до неё предупреждать рано
-    expect(paceAlerts(db, id, '2026-10', '2026-10-07')).toEqual([]);
-    // Ровно норма не считается превышением, траты после отметки не учитываются
-    expect(paceAlerts(db, id, '2026-10', '2026-10-10')).toMatchObject([{ name: 'Еда', checkpoint: 25, day: 8, runOutDay: 20 }]);
-    // На отметке 50% (16 число) Кафе потратило 75%, а Еда с её 40% вернулась в норму
-    expect(paceAlerts(db, id, '2026-10', '2026-10-16').map((a) => a.name)).toEqual(['Кафе']);
+    // До трат предупреждать не о чем, траты после сегодняшнего дня не учитываются
+    expect(paceAlerts(db, id, '2026-10', '2026-10-04')).toEqual([]);
+    // 5 октября: на 26 дней по плану 83 871, 90% это 75 484. У Еды осталось 60 000, у Кафе 80 000
+    expect(paceAlerts(db, id, '2026-10', '2026-10-05')).toMatchObject([{ name: 'Еда', day: 5, daysLeft: 26, left: k(60000), need: 8387097, runOutDay: 13 }]);
+    // 16 октября: на 15 дней по плану 48 387, Еде 60 000 хватает, у Кафе осталось 30 000
+    expect(paceAlerts(db, id, '2026-10', '2026-10-16')).toMatchObject([{ name: 'Кафе', left: k(30000), runOutDay: 23 }]);
     expect(paceAlerts(db, id, '2026-11', '2026-10-16')).toEqual([]);
 
     await call(1, 'PATCH', `${base}/funds/${fund('Кафе')}`, { paceAlert: false });
@@ -1735,6 +1735,14 @@ describe('предупреждение о темпе трат', () => {
 
     await spend('2026-10-10', 'Кафе', 30000);
     expect(paceAlerts(db, id, '2026-10', '2026-10-16')[0].runOutDay).toBeNull();
+
+    // Пример из задачи: 10 ноября, план 30 000, на 20 дней по плану 20 000, предупреждение при остатке меньше 18 000
+    await call(1, 'PUT', `${base}/plans/2026-11`, { items: [{ fundId: fund('Еда'), amount: k(30000) }] });
+    await spend('2026-11-03', 'Еда', 11999);
+    expect(paceAlerts(db, id, '2026-11', '2026-11-10')).toEqual([]);
+    await spend('2026-11-04', 'Еда', 2);
+    expect(paceAlerts(db, id, '2026-11', '2026-11-10')).toMatchObject([{ name: 'Еда', left: k(17999), need: k(20000) }]);
+
     await call(1, 'POST', `${base}/months/2026-10/close`);
     expect(paceAlerts(db, id, '2026-10', '2026-10-16')).toEqual([]);
   });

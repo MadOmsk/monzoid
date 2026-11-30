@@ -206,10 +206,12 @@ export interface AssetValue {
 export interface PaceAlert {
   fundId: number;
   name: string;
-  checkpoint: number;
   day: number;
+  daysLeft: number;
   spent: number;
   planned: number;
+  left: number;
+  need: number;
   runOutDay: number | null;
 }
 export interface Fund {

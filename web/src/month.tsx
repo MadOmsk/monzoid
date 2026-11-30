@@ -6,9 +6,14 @@ import { StatementQueue } from './imports';
 import { Banner, Button, Header, MonthNav, Spinner } from './ui';
 
 function paceText(a: PaceAlert): string {
-  const share = Math.round((a.spent / a.planned) * 100);
-  const forecast = a.runOutDay === null ? 'лимит уже исчерпан' : `в таком темпе лимит кончится примерно ${a.runOutDay} числа`;
-  return `к ${a.day} числу (${a.checkpoint}% месяца) потрачено ${share}% лимита, ${forecast}`;
+  if (a.left <= 0) return `лимит уже исчерпан: потрачено ${money(a.spent)} из ${money(a.planned)}`;
+  const forecast = a.runOutDay !== null && a.runOutDay <= a.day + a.daysLeft ? `, в таком темпе кончится примерно ${a.runOutDay} числа` : '';
+  return `осталось ${money(a.left)} на ${a.daysLeft} ${dayWord(a.daysLeft)}, по плану на них ${money(a.need)}${forecast}`;
+}
+
+function dayWord(n: number): string {
+  const d = n % 10, h = n % 100;
+  return d === 1 && h !== 11 ? 'день' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'дня' : 'дней';
 }
 
 export function PaceBanner({ alerts }: { alerts: PaceAlert[] }) {

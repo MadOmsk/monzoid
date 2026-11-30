@@ -321,30 +321,34 @@ export function assetValue(holding: { invested: number; units: number; counted: 
 export interface PaceAlert {
   fundId: number;
   name: string;
-  /** Какая доля месяца прошла, в процентах */
-  checkpoint: number;
-  /** Последний день месяца, вошедший в сравнение */
+  /** Сегодняшнее число: траты считаются по него включительно */
   day: number;
+  /** Сколько дней месяца осталось после сегодняшнего */
+  daysLeft: number;
   spent: number;
   planned: number;
+  /** Остаток лимита: план минус траты */
+  left: number;
+  /** Сколько по плану приходится на оставшиеся дни */
+  need: number;
   /** Число, когда в таком темпе кончится лимит; null, если он уже исчерпан */
   runOutDay: number | null;
 }
 
-const PACE_CHECKPOINTS = [75, 50, 25];
+/** Предупреждаем, когда остатка не хватает на эту долю плана оставшихся дней */
+const PACE_COVER = 0.9;
 
 /**
- * Сравнивает траты с лимитом на последней пройденной отметке месяца (25%, 50%, 75%).
- * Считаются только траты до дня отметки, поэтому вывод не меняется до следующей отметки.
+ * Проверка каждый день: остаток лимита сравнивается с планом на оставшиеся дни месяца.
+ * Предупреждение, только если остаток меньше 90% того, что по плану приходится на эти дни.
+ * Пример: 10 число 30-дневного месяца, план 30 000, на 20 дней по плану 20 000; предупреждение, когда остаток меньше 18 000.
  */
 export function paceAlerts(db: Db, ledgerId: number, ym: string, today: string): PaceAlert[] {
   if (ymOf(today) !== ym || isClosed(db, ledgerId, ym)) return [];
   const [year, month] = ym.split('-').map(Number);
   const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const todayDay = Number(today.slice(8, 10));
-  const checkpoint = PACE_CHECKPOINTS.find((c) => todayDay >= Math.ceil((days * c) / 100));
-  if (!checkpoint) return [];
-  const day = Math.ceil((days * checkpoint) / 100);
+  const day = Number(today.slice(8, 10));
+  const daysLeft = days - day;
   const rows = all<{ fundId: number; name: string; planned: number; spent: number }>(
     db,
     `SELECT f.id fundId, f.name, p.amount planned,
@@ -352,13 +356,16 @@ export function paceAlerts(db: Db, ledgerId: number, ym: string, today: string):
      FROM funds f JOIN plans p ON p.fund_id = f.id AND p.ledger_id = f.ledger_id AND p.ym = ?
      WHERE f.ledger_id = ? AND f.archived = 0 AND f.pace_alert = 1 AND f.credit_user_id IS NULL AND p.amount > 0 ORDER BY f.sort, f.id`,
     `${ym}-01`,
-    `${ym}-${String(day).padStart(2, '0')}`,
+    today,
     ym,
     ledgerId,
   );
-  return rows
-    .filter((r) => r.spent * 100 > r.planned * checkpoint)
-    .map((r) => ({ ...r, checkpoint, day, runOutDay: r.spent >= r.planned ? null : Math.ceil((r.planned * day) / r.spent) }));
+  return rows.flatMap((r) => {
+    const left = r.planned - r.spent;
+    const need = Math.round((r.planned * daysLeft) / days);
+    if (left >= need * PACE_COVER && left >= 0) return [];
+    return [{ ...r, day, daysLeft, left, need, runOutDay: left <= 0 ? null : Math.ceil((r.planned * day) / r.spent) }];
+  });
 }
 
 /**
