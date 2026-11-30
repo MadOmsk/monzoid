@@ -14,7 +14,7 @@ import { assertWritable, buildReports, closeMonth, createVirtualMember, DomainEr
 import { applyDecisions, createImport, getImport, listOpenImports, listSentImports, revertImport, saveDraft, type UploadedFile } from './imports.js';
 import { listQueue, processQueue, removeQueued } from './queue.js';
 import { syncProceeds } from './proceeds.js';
-import { nextInterest, PAYOUTS, saveDeposit, type InterestTo, type Payout } from './interest.js';
+import { interestReminders, nextInterest, PAYOUTS, saveDeposit, type InterestTo, type Payout } from './interest.js';
 import { backfillPotPrices, backfillRates, convert, ensureRatesOn, freshenMarket, potQuotes, rateOn, saveQuote, stockPriceOn, valuePots, type MarketSource } from './market.js';
 import type { FundSuggester } from './statements/ai.js';
 import { noteEntries, noteSettlement, scheduleNext, seriesFields, skipReminder } from './notify.js';
@@ -456,12 +456,8 @@ export function buildApp(options: AppOptions) {
     const lastClosed = get<{ ym: string | null }>(db, 'SELECT MAX(ym) ym FROM closed_months WHERE ledger_id = ?', ledgerId)?.ym ?? null;
     const today = new Date().toISOString().slice(0, 10);
     const alerts = paceAlerts(db, ledgerId, ym, today);
-    // Проценты по депозитам, которые пора подтвердить: одной плашкой на «Месяце», чтобы не искать по вкладам
-    const interestDue = !isAdmin ? [] : all<{ id: number; name: string }>(db, `SELECT id, name FROM pots WHERE ledger_id = ? AND kind = 'cash' AND rate IS NOT NULL ORDER BY id`, ledgerId)
-      .flatMap((p) => {
-        const { due, remind } = nextInterest(db, p.id, today);
-        return due && remind ? [{ potId: p.id, name: p.name, amount: due.amount, from: due.from, to: due.to }] : [];
-      });
+    // Проценты по депозитам, которые пора подтвердить: одной плашкой на «Месяце» раз в месяц, чтобы не искать по вкладам
+    const interestDue = isAdmin ? interestReminders(db, ledgerId, today) : [];
     return { report: reports.at(-1), startYm: ledger.start_ym, lastClosed, isAdmin, debts: isAdmin ? debts : debts.filter((d) => d.userId === userId), paceAlerts: alerts, interestDue };
   });
 

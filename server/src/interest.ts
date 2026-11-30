@@ -116,6 +116,29 @@ export function nextInterest(
   return { due: { from, to, amount }, remind: !daily || addMonths(from, 1) <= today, next: daily ? addDays(today, 1) : to, expected: null };
 }
 
+/**
+ * Напоминание на «Месяце»: раз в календарный месяц, с его первого дня. В нём депозиты, у которых есть что начислить
+ * за прошедшее (у выплат раз в период выплата уже была, не позже 1 числа), и по которым в этом месяце ещё не начисляли:
+ * ни доходом с датой в этом месяце, ни начислением, внесённым в этом месяце. После начисления депозит пропадает до следующего месяца.
+ */
+export function interestReminders(db: Db, ledgerId: number, today: string): { potId: number; name: string; amount: number; from: string; to: string }[] {
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const nextStart = addMonths(monthStart, 1);
+  return all<{ id: number; name: string; payout: Payout | null }>(db, `SELECT id, name, payout FROM pots WHERE ledger_id = ? AND kind = 'cash' AND rate IS NOT NULL ORDER BY id`, ledgerId)
+    .flatMap((p) => {
+      const { due } = nextInterest(db, p.id, today);
+      if (!due || due.from >= monthStart) return [];
+      if (p.payout !== 'day' && due.to > monthStart) return [];
+      const accrued = get(
+        db,
+        `SELECT 1 x FROM entries WHERE pot_id = ? AND kind = 'income' AND inactive_at IS NULL
+           AND ((date >= ? AND date < ?) OR (created_at >= ? AND created_at < ?)) LIMIT 1`,
+        p.id, monthStart, nextStart, monthStart, nextStart,
+      );
+      return accrued ? [] : [{ potId: p.id, name: p.name, amount: due.amount, from: due.from, to: due.to }];
+    });
+}
+
 /** Проценты за дни после from по to включительно в тиынах, с пополнениями и снятиями по их датам. */
 function accrue(db: Db, potId: number, opening: number, rate: number, from: string, to: string, daily: boolean): number {
   const moves = all<{ date: string; amount: number }>(db, 'SELECT date, amount FROM pot_moves WHERE pot_id = ? AND inactive_at IS NULL ORDER BY date', potId);

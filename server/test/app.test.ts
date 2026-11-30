@@ -10,7 +10,7 @@ import { createImportFromRows } from '../src/imports.js';
 import { BATCH_QUIET_MS, reminderAction, takeNotices } from '../src/notify.js';
 import { dueLedgers } from '../src/backup.js';
 import { backfillPotPrices, backfillRates, ensureRatesOn, freshenMarket, refreshMarket, type MarketSource } from '../src/market.js';
-import { nextInterest } from '../src/interest.js';
+import { interestReminders, nextInterest } from '../src/interest.js';
 import { suggestActions, merchantKey } from '../src/statements/classify.js';
 import { parseStatement, type StatementRow } from '../src/statements/parse.js';
 import { predictTags, type TagSample } from '../src/tagModel.js';
@@ -845,6 +845,28 @@ describe('основная валюта и копилки', () => {
     expect((await call('PATCH', `${base}/pots/${id}`, { interestTo: 'pot' })).status).toBe(200);
     expect(await pot()).toMatchObject({ interestTo: 'pot', balance: k(1_009_000) });
     expect(await report('2024-03')).toMatchObject({ freeAfter: first });
+  });
+
+  it('напоминание о процентах на «Месяце»: с первого числа, после начисления до следующего месяца не показывается', async () => {
+    const { db, call } = start();
+    const ledgerId = (await call('POST', '/api/ledgers', { name: 'Семья', startYm: '2024-01' })).body.id;
+    const base = `/api/ledgers/${ledgerId}`;
+    const daily = (await call('POST', `${base}/pots`, { name: 'Каждый день', kind: 'cash', openingBalance: k(1_000_000), rate: 12, payout: 'day', rateFrom: '2024-01-10' })).body.id;
+    const monthly = (await call('POST', `${base}/pots`, { name: 'Раз в месяц', kind: 'cash', openingBalance: k(1_000_000), rate: 12, payout: 'month', rateFrom: '2024-01-20' })).body.id;
+    const names = (today: string) => interestReminders(db, ledgerId, today).map((r) => r.name);
+
+    // Январь: депозиты открыты в этом месяце, напоминать рано
+    expect(names('2024-01-31')).toEqual([]);
+    // 1 февраля: у ежедневного набежало за январь; у ежемесячного выплата только 20 февраля
+    expect(names('2024-02-01')).toEqual(['Каждый день']);
+    expect(names('2024-02-25')).toEqual(['Каждый день']);
+    // Начислили в феврале: до марта ежедневного нет, ежемесячный ждёт 1 марта
+    // Ежедневный начисляется по сегодня, поэтому доход 25 февраля пишется напрямую
+    db.prepare(`INSERT INTO entries (ledger_id, date, kind, amount, description, comment, pot_id, created_by) VALUES (?, '2024-02-25', 'income', ?, '', 'Проценты', ?, 1)`).run(ledgerId, k(1_000), daily);
+    expect(names('2024-02-27')).toEqual([]);
+    expect(names('2024-03-01')).toEqual(['Каждый день', 'Раз в месяц']);
+    await call('POST', `${base}/pots/${monthly}/interest`, { to: '2024-02-20' });
+    expect(names('2024-03-01')).toEqual(['Каждый день']);
   });
 
   it('депозит со ставкой сразу при создании: первая выплата не в день открытия', async () => {
