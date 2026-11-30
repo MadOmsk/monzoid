@@ -159,6 +159,8 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
   const [ym, setMonth] = useState(me.currentYm < ledger.startYm ? ledger.startYm : me.currentYm);
   const setYm = (next: string) => setMonth(next < ledger.startYm ? ledger.startYm : next > me.currentYm ? me.currentYm : next);
   const [fundFilter, setFundFilter] = useState<number | null>(null);
+  // Вклад, который открыть на вкладке «Вклады» (из плашки процентов на «Месяце»)
+  const [potToOpen, setPotToOpen] = useState<number | null>(null);
   const [entryPeriod, setEntryPeriod] = useState<EntryPeriod>({ mode: 'month', from: ym, to: ym });
   const [entryKind, setEntryKind] = useState<EntryKind>('all');
   const [overlay, setOverlay] = useState<Overlay>(initial === 'settle' ? { type: 'settle' } : null);
@@ -227,13 +229,14 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
             onPlan={() => setOverlay({ type: 'plan' })}
             onImport={(batchId) => setOverlay({ type: 'import', batchId })}
             onSettle={() => setOverlay({ type: 'settle' })}
+            onPot={(id) => { setPotToOpen(id); setTab('pots'); }}
           />
         )}
         {tab === 'entries' && (
           <EntriesScreen key={version} base={base} ym={ym} onYm={setYm} period={entryPeriod} onPeriod={setEntryPeriod} kind={entryKind} onKind={setEntryKind} startYm={ledger.startYm} currentYm={me.currentYm} userId={me.user.id} isAdmin={isAdmin} locked={ledger.locked} fundId={fundFilter} onFund={setFundFilter} onSelecting={setSelecting} onEdit={(entry) => setOverlay({ type: 'edit', entry })} onReminder={(reminder) => setOverlay({ type: 'reminder', reminder })} onConfirm={(reminder) => setOverlay({ type: 'add', reminder })} />
         )}
         {tab === 'history' && <HistoryScreen key={version} base={base} startYm={ledger.startYm} currentYm={me.currentYm} isAdmin={isAdmin} currency={ledger.currency} />}
-        {tab === 'pots' && <PotsScreen key={`pots${version}`} base={base} isAdmin={isAdmin} userId={me.user.id} currency={ledger.currency} currentYm={me.currentYm} />}
+        {tab === 'pots' && <PotsScreen key={`pots${version}`} base={base} isAdmin={isAdmin} userId={me.user.id} currency={ledger.currency} currentYm={me.currentYm} openPot={potToOpen} onOpened={() => setPotToOpen(null)} />}
         {tab === 'base' && <MoreScreen key={`base${version}`} section="base" base={base} ledger={ledger} me={me} onSwitch={onSwitch} onChanged={onChanged} />}
         {tab === 'more' && <MoreScreen key={version} section="app" base={base} ledger={ledger} me={me} onSwitch={onSwitch} onChanged={onChanged} />}
       </div>

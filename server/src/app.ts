@@ -454,8 +454,15 @@ export function buildApp(options: AppOptions) {
     const reports = buildReports(db, ledgerId, ym);
     const debts = memberDebts(db, ledgerId);
     const lastClosed = get<{ ym: string | null }>(db, 'SELECT MAX(ym) ym FROM closed_months WHERE ledger_id = ?', ledgerId)?.ym ?? null;
-    const alerts = paceAlerts(db, ledgerId, ym, new Date().toISOString().slice(0, 10));
-    return { report: reports.at(-1), startYm: ledger.start_ym, lastClosed, isAdmin, debts: isAdmin ? debts : debts.filter((d) => d.userId === userId), paceAlerts: alerts };
+    const today = new Date().toISOString().slice(0, 10);
+    const alerts = paceAlerts(db, ledgerId, ym, today);
+    // Проценты по депозитам, которые пора подтвердить: одной плашкой на «Месяце», чтобы не искать по вкладам
+    const interestDue = !isAdmin ? [] : all<{ id: number; name: string }>(db, `SELECT id, name FROM pots WHERE ledger_id = ? AND kind = 'cash' AND rate IS NOT NULL ORDER BY id`, ledgerId)
+      .flatMap((p) => {
+        const { due, remind } = nextInterest(db, p.id, today);
+        return due && remind ? [{ potId: p.id, name: p.name, amount: due.amount, from: due.from, to: due.to }] : [];
+      });
+    return { report: reports.at(-1), startYm: ledger.start_ym, lastClosed, isAdmin, debts: isAdmin ? debts : debts.filter((d) => d.userId === userId), paceAlerts: alerts, interestDue };
   });
 
   app.get(`${L}/history`, async (req) => {

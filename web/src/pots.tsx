@@ -195,22 +195,24 @@ function dayLabel(date: string): string {
 }
 
 /** Вкладка «Вклады» в нижней панели. Доход за месяцы считается по закрытым месяцам, как в статистике. */
-export function PotsScreen({ base, isAdmin, userId, currency, currentYm }: { base: string; isAdmin: boolean; userId: number; currency: string; currentYm: string }) {
+export function PotsScreen({ base, isAdmin, userId, currency, currentYm, openPot, onOpened }: { base: string; isAdmin: boolean; userId: number; currency: string; currentYm: string; openPot?: number | null; onOpened?: () => void }) {
   const { data, error } = useLoad<{ months: MonthReport[] }>(`${base}/history`);
   if (error) return <Banner kind="error">{error}</Banner>;
   if (!data) return <Spinner />;
   return (
     <>
       <h1>Вклады и активы</h1>
-      <PotsView base={base} isAdmin={isAdmin} userId={userId} currency={currency} months={data.months.filter((m) => m.closed)} currentYm={currentYm} />
+      <PotsView base={base} isAdmin={isAdmin} userId={userId} currency={currency} months={data.months.filter((m) => m.closed)} currentYm={currentYm} openPot={openPot} onOpened={onOpened} />
     </>
   );
 }
 
 /** Вклады: доходность всего, по группам и по каждому вкладу. */
-function PotsView({ base, isAdmin, userId, currency, months = [], currentYm }: { base: string; isAdmin: boolean; userId: number; currency: string; months?: MonthReport[]; currentYm?: string }) {
+function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, openPot, onOpened }: { base: string; isAdmin: boolean; userId: number; currency: string; months?: MonthReport[]; currentYm?: string; openPot?: number | null; onOpened?: () => void }) {
   const { data, error, reload } = useLoad<Pot[]>(`${base}/pots`);
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(openPot ?? null);
+  // Пришли из плашки процентов: вклад уже открыт, запрос больше не нужен
+  useEffect(() => { if (openPot) onOpened?.(); }, []);
   const [showSold, setShowSold] = useState(false);
   const [tab, setTab] = useRemembered<Tab>(`${base}:potsTab`, 'cash');
   // Фильтр по валюте на вкладке «Валюта»: '' значит все

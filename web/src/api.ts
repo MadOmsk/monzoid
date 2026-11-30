@@ -169,6 +169,8 @@ export interface Summary {
   isAdmin: boolean;
   debts: { userId: number; name: string; owed: number; settledUntil: string | null; /** С начислением в личный фонд: расчёты с ним регулярные */ credited: number }[];
   paceAlerts: PaceAlert[];
+  /** Проценты по депозитам, которые пора подтвердить (только администратору) */
+  interestDue?: { potId: number; name: string; amount: number; from: string; to: string }[];
 }
 export interface Pot {
   id: number;

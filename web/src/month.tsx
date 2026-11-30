@@ -28,7 +28,7 @@ export function PaceBanner({ alerts }: { alerts: PaceAlert[] }) {
   );
 }
 
-export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onFund, onPlan, onImport, onSettle }: {
+export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onFund, onPlan, onImport, onSettle, onPot }: {
   base: string;
   userId: number;
   ledgerName: string;
@@ -39,6 +39,7 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
   onPlan: () => void;
   onImport: (batchId?: number) => void;
   onSettle: () => void;
+  onPot: (potId: number) => void;
 }) {
   const { data, error, reload } = useLoad<Summary>(`${base}/summary?ym=${ym}`);
   const { data: imports } = useLoad<{ id: number; pending: number; files: string[] }[]>(`${base}/imports`);
@@ -112,6 +113,16 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
         </Banner>
       )}
       {actionError && <Banner kind="error">{actionError}</Banner>}
+      {!!data.interestDue?.length && (
+        <div className="banner warn stack">
+          <b>Начислить проценты по депозитам: {exactMoney(data.interestDue.reduce((s, d) => s + d.amount, 0))}</b>
+          {data.interestDue.map((d) => (
+            <button key={d.potId} type="button" className="link" style={{ textAlign: 'left' }} onClick={() => onPot(d.potId)}>
+              {d.name}: {exactMoney(d.amount)} за {dayMonth(d.from, true)} – {dayMonth(d.to, true)} ›
+            </button>
+          ))}
+        </div>
+      )}
       {actionsOnTop && monthActions}
 
       {totals && (
