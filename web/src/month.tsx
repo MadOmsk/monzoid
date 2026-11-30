@@ -56,7 +56,9 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
   const unlived = report.closed ? 0 : 1 - planShare(ym);
   const notPlanned = report.funds.filter((f) => !f.planned && !f.spent);
   const left = report.plannedTotal - report.spentTotal;
-  const saved = report.income - report.spentTotal - (report.assetCosts ?? 0);
+  // Расходы по активам платятся из вкладов или в счёт продажи, в результат месяца они не входят
+  const saved = report.income - report.spentTotal;
+  const hasMoves = report.potMoves !== 0 || report.assetCosts > 0 || report.assetMoves !== 0;
 
   // Календарный месяц прошёл, а этот ещё открыт: закрыть и поправить план нужно сейчас, кнопки наверху
   const actionsOnTop = !report.closed && ym < currentYm;
@@ -140,11 +142,19 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
         <div><dt>Доходы минус расходы</dt><dd className={tone(saved)}>{signed(saved)}</dd></div>
         {report.adjustments !== 0 && <div><dt>Корректировки</dt><dd>{signed(report.adjustments)}</dd></div>}
         {report.transfers !== 0 && <div><dt>Переносы в свободные</dt><dd>{signed(report.transfers)}</dd></div>}
-        {report.potMoves !== 0 && <div><dt>Во вклады</dt><dd>{money(report.potMoves)}</dd></div>}
-        {report.assetCosts > 0 && <div><dt>Расходы по активам</dt><dd>{money(report.assetCosts)}</dd></div>}
-        {report.assetMoves > 0 && <div><dt>Покупка активов</dt><dd>{money(report.assetMoves)}</dd></div>}
-        {report.assetMoves < 0 && <div><dt>Продажа активов</dt><dd>{money(-report.assetMoves)}</dd></div>}
       </dl>
+
+      {hasMoves && (
+        <>
+          <h2>Вклады и активы</h2>
+          <dl className="facts">
+            {report.potMoves !== 0 && <div><dt>Во вклады</dt><dd>{money(report.potMoves)}</dd></div>}
+            {report.assetMoves > 0 && <div><dt>Покупка активов</dt><dd>{money(report.assetMoves)}</dd></div>}
+            {report.assetMoves < 0 && <div><dt>Продажа активов</dt><dd>{money(-report.assetMoves)}</dd></div>}
+            {report.assetCosts > 0 && <div><dt>Расходы по активам</dt><dd>{money(report.assetCosts)}</dd></div>}
+          </dl>
+        </>
+      )}
 
       {imports?.map((b) => (
         <button key={b.id} className="banner warn as-button" onClick={() => onImport(b.id)}>
