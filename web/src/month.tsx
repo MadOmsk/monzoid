@@ -64,8 +64,11 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
   const notPlanned = report.funds.filter((f) => !f.planned && !f.spent);
   const left = report.plannedTotal - report.spentTotal;
   // Расходы по активам платятся из вкладов или в счёт продажи, в результат месяца они не входят
-  const saved = report.income - report.spentTotal;
-  const hasMoves = report.potMoves !== 0 || report.assetCosts > 0 || report.assetMoves !== 0;
+  // Доход с вкладов и активов тоже отдельно: «Доходы минус расходы» показывает, хватает ли обычных доходов
+  const assetIncome = report.assetIncome ?? 0;
+  const income = report.income - assetIncome;
+  const saved = income - report.spentTotal;
+  const hasMoves = report.potMoves !== 0 || report.assetCosts > 0 || report.assetMoves !== 0 || assetIncome !== 0;
 
   // Прошлые месяцы (закрытые и нет): кнопки наверху, у текущего внизу после фондов
   const actionsOnTop = report.closed || ym < currentYm;
@@ -158,7 +161,7 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
       )}
 
       <dl className="facts">
-        <div><dt>Доходы</dt><dd>{money(report.income)}</dd></div>
+        <div><dt>Доходы</dt><dd>{money(income)}</dd></div>
         <div><dt>План расходов</dt><dd>{unlived > 0 && unlived < 1 && <>{money(report.plannedTotal - Math.round(report.plannedTotal * unlived))}<span className="muted"> / </span></>}{money(report.plannedTotal)}</dd></div>
         <div><dt>Потрачено</dt><dd>{money(report.spentTotal)}{report.plannedTotal > 0 && <span className="muted"> · {Math.round((report.spentTotal / report.plannedTotal) * 100)}% плана</span>}</dd></div>
         {report.plannedTotal > 0 && (
@@ -173,6 +176,7 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
         <>
           <h2>Вклады и активы</h2>
           <dl className="facts">
+            {assetIncome !== 0 && <div><dt>Доход с вкладов и активов</dt><dd>{money(assetIncome)}</dd></div>}
             {report.potMoves !== 0 && <div><dt>Во вклады</dt><dd>{money(report.potMoves)}</dd></div>}
             {report.assetMoves > 0 && <div><dt>Покупка активов</dt><dd>{money(report.assetMoves)}</dd></div>}
             {report.assetMoves < 0 && <div><dt>Продажа активов</dt><dd>{money(-report.assetMoves)}</dd></div>}

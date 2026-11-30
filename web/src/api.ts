@@ -133,6 +133,8 @@ export interface MonthReport {
   ym: string;
   closed: boolean;
   income: number;
+  /** Доход с вкладов и активов (часть income) */
+  assetIncome: number;
   plannedTotal: number;
   spentTotal: number;
   freeDelta: number;

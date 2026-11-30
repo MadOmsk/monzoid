@@ -797,7 +797,7 @@ describe('основная валюта и копилки', () => {
     const confirmed = await app.inject({ method: 'POST', url: `${base}/pots/${deposit}/interest`, headers: { 'x-dev-user': '1' }, payload: { to: '2024-02-10' } });
     expect(confirmed.statusCode).toBe(200);
     expect(await pot()).toMatchObject({ balance: k(1_000_000) + first });
-    expect(await report('2024-02')).toMatchObject({ income: first, freeAfter: 0 });
+    expect(await report('2024-02')).toMatchObject({ income: first, assetIncome: first, freeAfter: 0 });
     const income = (await call('GET', `${base}/entries?ym=2024-02`)).body[0];
     expect(income).toMatchObject({ kind: 'income', potId: deposit, tags: ['депозит'], source: 'Депозит' });
     const moves = (await call('GET', `${base}/pots/${deposit}/quotes`)).body.moves;
