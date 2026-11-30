@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLoad, type MemberStats, type MonthReport, type Summary, type TagStats } from './api';
 import { useBack } from './back';
-import { BASE_CURRENCIES, cell, fundLabel, memberLabel, moneyRounded as money, monthName, monthShort, niceTicks, planShare, shiftYm, signedCell, signedRounded as signed, symbol, tone } from './format';
+import { cell, fundLabel, memberLabel, moneyRounded as money, monthName, monthShort, niceTicks, planShare, shiftYm, signedCell, signedRounded as signed, symbol, tone } from './format';
 import { Banner, Header, Segmented, Spinner, useRemembered } from './ui';
 
 interface Series<T> {
@@ -99,7 +99,7 @@ export function HistoryScreen({ base, startYm, currentYm, isAdmin, currency }: {
       {view === 'totals' && allMonths.length > 0 && (
         <>
           {months.length > 1 ? <LineChart rows={months} series={TOTAL_SERIES} hidden={totalsHidden} onHidden={setTotalsHidden} label="Деньги, фонды, свободные и вклады по закрытым месяцам без активов, все данные в таблице ниже" /> : <p className="muted">График появится после закрытия второго месяца.</p>}
-          <TotalsTable base={base} months={allMonths} currency={currency} currentYm={currentYm} />
+          <TotalsTable base={base} months={allMonths} currentYm={currentYm} />
         </>
       )}
       {view === 'funds' && months.length > 0 && <FundsTable base={base} months={months} currentYm={currentYm} mode={fundsMode} onOpen={(id) => go('funds', id)} />}
@@ -309,7 +309,7 @@ function ValueCell({ value, delta, strong }: { value: number; delta: number; str
 
 type TotalsMode = 'money' | 'currency' | 'assets' | 'capital';
 
-function TotalsTable({ base, months: closedMonths, currency, currentYm }: { base: string; months: MonthReport[]; currency: string; currentYm: string }) {
+function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; months: MonthReport[]; currentYm: string }) {
   // Текущий незакрытый месяц: первой строкой «сейчас», цифры ещё меняются
   const openYm = closedMonths.length && closedMonths.at(-1)!.ym < currentYm ? currentYm : null;
   const { data: now } = useLoad<Summary>(openYm ? `${base}/summary?ym=${openYm}` : null);
@@ -321,8 +321,8 @@ function TotalsTable({ base, months: closedMonths, currency, currentYm }: { base
     ? { ...now.report, fundsAfter: liveFunds, fundsDelta: liveFunds - last.fundsAfter, freeAfter: now.report.moneyAfter - liveFunds, freeDelta: now.report.moneyAfter - liveFunds - last.freeAfter }
     : null;
   const months = live ? [...closedMonths, live] : closedMonths;
-  // «Тенге» из «Тенге, ₸»: название подвкладки по валюте базы
-  const baseName = (BASE_CURRENCIES.find(([code]) => code === currency)?.[1] ?? currency).split(',')[0];
+  // Деньги: свободные средства и фонды в основной валюте
+  const baseName = 'Деньги';
   const [mode, setMode] = useRemembered<TotalsMode>(`${base}:totalsMode`, 'money');
   const rows = months.map((m, i) => {
     // В первом месяце сравнивать стоимость не с чем, поэтому показано только вложенное
