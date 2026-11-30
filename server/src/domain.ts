@@ -526,18 +526,28 @@ export function leaveLedger(db: Db, ledgerId: number, userId: number): number {
   return virtualId;
 }
 
-/** Месяцы закрываются строго по порядку: иначе накопительные итоги перестанут совпадать. */
-export function closeMonth(db: Db, ledgerId: number, ym: string): void {
+/**
+ * Месяцы закрываются строго по порядку, иначе накопительные итоги перестанут совпадать.
+ * Поэтому закрытие месяца закрывает и все незакрытые до него. Возвращает закрытые месяцы.
+ */
+export function closeMonth(db: Db, ledgerId: number, ym: string): string[] {
   const ledger = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId)!;
   const last = get<{ ym: string | null }>(db, 'SELECT MAX(ym) ym FROM closed_months WHERE ledger_id = ?', ledgerId)?.ym;
-  const expected = last ? nextYm(last) : ledger.start_ym;
-  if (ym !== expected) throw new DomainError(`Сейчас можно закрыть только месяц ${expected}.`);
-  ensurePlans(db, ledgerId, ym);
-  run(db, 'INSERT INTO closed_months (ledger_id, ym) VALUES (?, ?)', ledgerId, ym);
+  const first = last ? nextYm(last) : ledger.start_ym;
+  if (ym < first) throw new DomainError(`Месяц ${ym} уже закрыт.`);
+  const closed: string[] = [];
+  for (let m = first; m <= ym; m = nextYm(m)) {
+    ensurePlans(db, ledgerId, m);
+    run(db, 'INSERT INTO closed_months (ledger_id, ym) VALUES (?, ?)', ledgerId, m);
+    closed.push(m);
+  }
+  return closed;
 }
 
-export function reopenMonth(db: Db, ledgerId: number, ym: string): void {
-  const last = get<{ ym: string | null }>(db, 'SELECT MAX(ym) ym FROM closed_months WHERE ledger_id = ?', ledgerId)?.ym;
-  if (ym !== last) throw new DomainError('Открыть заново можно только последний закрытый месяц.');
-  run(db, 'DELETE FROM closed_months WHERE ledger_id = ? AND ym = ?', ledgerId, ym);
+/** Открыть можно любой закрытый месяц, но вместе с ним открываются и все закрытые после него. Возвращает открытые месяцы. */
+export function reopenMonth(db: Db, ledgerId: number, ym: string): string[] {
+  const opened = all<{ ym: string }>(db, 'SELECT ym FROM closed_months WHERE ledger_id = ? AND ym >= ? ORDER BY ym', ledgerId, ym).map((r) => r.ym);
+  if (opened[0] !== ym) throw new DomainError(`Месяц ${ym} не закрыт.`);
+  run(db, 'DELETE FROM closed_months WHERE ledger_id = ? AND ym >= ?', ledgerId, ym);
+  return opened;
 }

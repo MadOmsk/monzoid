@@ -493,14 +493,14 @@ export function buildApp(options: AppOptions) {
 
   app.post(`${L}/months/:ym/close`, async (req) => {
     const { ledgerId } = access(req, true);
-    closeMonth(db, ledgerId, Ym.parse((req.params as any).ym));
-    return { ok: true };
+    const months = tx(db, () => closeMonth(db, ledgerId, Ym.parse((req.params as any).ym)));
+    return { ok: true, months };
   });
 
   app.post(`${L}/months/:ym/reopen`, async (req) => {
     const { ledgerId } = access(req, true);
-    reopenMonth(db, ledgerId, Ym.parse((req.params as any).ym));
-    return { ok: true };
+    const months = tx(db, () => reopenMonth(db, ledgerId, Ym.parse((req.params as any).ym)));
+    return { ok: true, months };
   });
 
   app.get(`${L}/funds`, async (req) => {

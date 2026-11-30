@@ -42,8 +42,9 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
   if (error) return <Banner kind="error">{error}</Banner>;
   if (!data) return <Spinner />;
   const { report, isAdmin, startYm, lastClosed, debts } = data;
-  const canClose = isAdmin && !report.closed && (lastClosed ? shiftYm(lastClosed, 1) === ym : startYm === ym);
-  const canReopen = isAdmin && report.closed && lastClosed === ym;
+  // Закрыть можно любой открытый месяц: незакрытые до него закроются вместе с ним. Открыть любой закрытый: откроются и все после него
+  const canClose = isAdmin && !report.closed;
+  const canReopen = isAdmin && report.closed && !!lastClosed;
   // Итоги в плашках есть только у закрытого месяца: у открытого они ещё меняются
   const totals = report.closed ? report : null;
   const hasAssets = !!totals && (totals.assetsAfter !== 0 || totals.assetsInvested !== 0);
@@ -60,17 +61,25 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
   const saved = report.income - report.spentTotal;
   const hasMoves = report.potMoves !== 0 || report.assetCosts > 0 || report.assetMoves !== 0;
 
-  // Календарный месяц прошёл, а этот ещё открыт: закрыть и поправить план нужно сейчас, кнопки наверху
-  const actionsOnTop = !report.closed && ym < currentYm;
+  // Прошлые месяцы (закрытые и нет): кнопки наверху, у текущего внизу после фондов
+  const actionsOnTop = report.closed || ym < currentYm;
+  const closeCount = monthsBetween(toClose, ym);
+  const closeQuestion = closeCount > 1
+    ? `Месяцы закрываются по порядку, поэтому закроются ${closeCount} ${plural(closeCount)}: ${monthName(toClose)} – ${monthName(ym)}. Операции этих месяцев нельзя будет менять, пока они не открыты заново. Закрыть?`
+    : `Закрыть ${monthName(ym)}? Свободные средства: ${signed(report.freeDelta)}, фонды: ${signed(report.fundsDelta)}. Операции этого месяца нельзя будет менять, пока он не открыт заново.`;
+  const reopenCount = lastClosed ? monthsBetween(ym, lastClosed) : 0;
+  const reopenQuestion = reopenCount > 1
+    ? `Месяцы открываются по порядку, поэтому вместе с этим откроются все закрытые после него: ${reopenCount} ${plural(reopenCount)}, ${monthName(ym)} – ${monthName(lastClosed!)}. Потом их нужно будет закрыть снова. Открыть?`
+    : `Открыть ${monthName(ym)} заново?`;
   const monthActions = isAdmin && (
     <div className="stack">
       {!report.closed && <Button onClick={onPlan}>Править план месяца</Button>}
       {canClose && (
-        <Button primary={actionsOnTop} onClick={() => act('close', `Закрыть ${monthName(ym)}? Свободные средства: ${signed(report.freeDelta)}, фонды: ${signed(report.fundsDelta)}. Операции этого месяца нельзя будет менять, пока он не открыт заново.`)}>
-          Закрыть месяц
+        <Button primary={actionsOnTop} onClick={() => act('close', closeQuestion)}>
+          {closeCount > 1 ? `Закрыть ${closeCount} ${plural(closeCount)}, по этот` : 'Закрыть месяц'}
         </Button>
       )}
-      {canReopen && <Button onClick={() => act('reopen', `Открыть ${monthName(ym)} заново?`)}>Открыть месяц заново</Button>}
+      {canReopen && <Button onClick={() => act('reopen', reopenQuestion)}>{reopenCount > 1 ? `Открыть заново ${reopenCount} ${plural(reopenCount)}, с этого` : 'Открыть месяц заново'}</Button>}
     </div>
   );
 
@@ -305,4 +314,16 @@ export function PlanScreen({ base, ym, onClose }: { base: string; ym: string; on
       </div>
     </div>
   );
+}
+
+/** Сколько месяцев с from по to включительно. */
+function monthsBetween(from: string, to: string): number {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  return Math.max((ty - fy) * 12 + tm - fm + 1, 0);
+}
+
+function plural(n: number): string {
+  const d = n % 10, h = n % 100;
+  return d === 1 && h !== 11 ? 'месяц' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'месяца' : 'месяцев';
 }

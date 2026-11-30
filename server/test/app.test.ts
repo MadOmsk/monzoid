@@ -149,8 +149,12 @@ describe('расчёт месяца', () => {
     const { base, fund } = await ledger(call);
     await call(1, 'PATCH', `${base}/funds/${fund('Еда')}`, { openingBalance: k(1_000) });
     await call(1, 'PUT', `${base}/plans/2026-10`, { items: [{ fundId: fund('Еда'), amount: k(100) }] });
-    expect((await call(1, 'POST', `${base}/months/2026-11/close`)).status).toBe(400);
-    expect((await call(1, 'POST', `${base}/months/2026-10/close`)).status).toBe(200);
+    // Закрытие ноября закрывает и октябрь, открытие октября открывает и ноябрь
+    expect((await call(1, 'POST', `${base}/months/2026-11/close`)).body).toEqual({ ok: true, months: ['2026-10', '2026-11'] });
+    expect((await call(1, 'POST', `${base}/months/2026-10/close`)).status).toBe(400);
+    expect((await call(1, 'POST', `${base}/months/2026-10/reopen`)).body).toEqual({ ok: true, months: ['2026-10', '2026-11'] });
+    expect((await call(1, 'POST', `${base}/months/2026-10/reopen`)).status).toBe(400);
+    expect((await call(1, 'POST', `${base}/months/2026-10/close`)).body).toEqual({ ok: true, months: ['2026-10'] });
 
     const blocked = await call(1, 'POST', `${base}/entries`, { date: '2026-10-09', kind: 'expense', amount: k(1), fundId: fund('Еда') });
     expect(blocked.status).toBe(409);
