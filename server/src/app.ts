@@ -14,7 +14,7 @@ import { assertWritable, buildReports, closeMonth, createVirtualMember, DomainEr
 import { applyDecisions, createImport, getImport, listOpenImports, listSentImports, revertImport, saveDraft, type UploadedFile } from './imports.js';
 import { listQueue, processQueue, removeQueued } from './queue.js';
 import { syncProceeds } from './proceeds.js';
-import { nextInterest, PAYOUTS, saveDeposit, type Payout } from './interest.js';
+import { nextInterest, PAYOUTS, saveDeposit, type InterestTo, type Payout } from './interest.js';
 import { backfillPotPrices, backfillRates, convert, ensureRatesOn, freshenMarket, potQuotes, rateOn, saveQuote, stockPriceOn, valuePots, type MarketSource } from './market.js';
 import type { FundSuggester } from './statements/ai.js';
 import { noteEntries, noteSettlement, scheduleNext, seriesFields, skipReminder } from './notify.js';
@@ -59,6 +59,7 @@ const DepositFields = {
   payout: z.enum(PAYOUTS as [string, ...string[]]).optional(),
   rateFrom: Day.optional(),
   payoutFirst: Day.nullable().optional(),
+  interestTo: z.enum(['pot', 'free']).optional(),
 };
 const Name = z.string().trim().min(1).max(80);
 const Comment = z.string().trim().max(300).default('');
@@ -1273,9 +1274,9 @@ export function buildApp(options: AppOptions) {
     const { ledgerId } = access(req);
     const today = new Date().toISOString().slice(0, 10);
     const deposits = new Map(
-      all<{ id: number; rate: number | null; payout: string | null; rateFrom: string | null; payoutFirst: string | null }>(
+      all<{ id: number; rate: number | null; payout: string | null; rateFrom: string | null; payoutFirst: string | null; interestTo: string }>(
         db,
-        `SELECT id, rate, payout, rate_from rateFrom, payout_first payoutFirst FROM pots WHERE ledger_id = ? AND kind = 'cash'`,
+        `SELECT id, rate, payout, rate_from rateFrom, payout_first payoutFirst, interest_to interestTo FROM pots WHERE ledger_id = ? AND kind = 'cash'`,
         ledgerId,
       ).map((p) => [p.id, p]),
     );
@@ -1284,7 +1285,7 @@ export function buildApp(options: AppOptions) {
     const worth = (p: { value: number | null; balance: number }) => p.value ?? p.balance;
     return valuePots(db, ledgerId).sort((a, b) => worth(b) - worth(a) || a.id - b.id).map((p) => {
       const d = deposits.get(p.id);
-      return d?.rate ? { ...p, rate: d.rate, payout: d.payout, rateFrom: d.rateFrom, payoutFirst: d.payoutFirst, interest: nextInterest(db, p.id, today) } : p;
+      return d?.rate ? { ...p, rate: d.rate, payout: d.payout, rateFrom: d.rateFrom, payoutFirst: d.payoutFirst, interestTo: d.interestTo, interest: nextInterest(db, p.id, today) } : p;
     });
   });
 
@@ -1292,8 +1293,9 @@ export function buildApp(options: AppOptions) {
   app.post(`${L}/pots/:potId/interest`, async (req) => {
     const { ledgerId, userId } = access(req, true);
     const potId = Number((req.params as any).potId);
-    const body = z.object({ to: Day, amount: Money.optional(), skip: z.boolean().default(false), recalc: z.boolean().default(false) }).parse(req.body);
-    const pot = get<{ name: string; kind: string }>(db, 'SELECT name, kind FROM pots WHERE id = ? AND ledger_id = ?', potId, ledgerId);
+    // toFree: проценты выплачены в свободные, а не прибавлены к вкладу; по умолчанию как в настройке депозита
+    const body = z.object({ to: Day, amount: Money.optional(), toFree: z.boolean().optional(), skip: z.boolean().default(false), recalc: z.boolean().default(false) }).parse(req.body);
+    const pot = get<{ name: string; kind: string; interestTo: string }>(db, 'SELECT name, kind, interest_to interestTo FROM pots WHERE id = ? AND ledger_id = ?', potId, ledgerId);
     if (!pot || pot.kind !== 'cash') throw new DomainError('Депозит не найден', 404);
     const { due } = nextInterest(db, potId, new Date().toISOString().slice(0, 10));
     if (!due || due.to !== body.to) throw new DomainError('Этот период уже начислен или ещё не закончился. Обнови экран.', 409);
@@ -1308,16 +1310,17 @@ export function buildApp(options: AppOptions) {
       const entryId = Number(
         run(
           db,
-          `INSERT INTO entries (ledger_id, date, kind, amount, description, comment, pot_id, created_by) VALUES (?, ?, 'income', ?, '', ?, ?, ?)`,
+          `INSERT INTO entries (ledger_id, date, kind, amount, description, comment, pot_id, interest_free, created_by) VALUES (?, ?, 'income', ?, '', ?, ?, ?, ?)`,
           ledgerId,
           due.to,
           amount,
           `Проценты по вкладу «${pot.name}»`,
           potId,
+          (body.toFree ?? pot.interestTo === 'free') ? 1 : 0,
           userId,
         ).lastInsertRowid,
       );
-      setEntryTags(db, ledgerId, entryId, ['проценты']);
+      setEntryTags(db, ledgerId, entryId, ['депозит']);
       logChange(db, ledgerId, userId, 'entry', entryId, 'create', null, snapshot(db, 'entry', entryId));
       return entryId;
     });
@@ -1368,7 +1371,7 @@ export function buildApp(options: AppOptions) {
     ).lastInsertRowid;
     if (body.rate) {
       if (kind !== 'cash') throw new DomainError('Ставка бывает только у вклада в основной валюте.');
-      saveDeposit(db, Number(id), { rate: body.rate, payout: body.payout as Payout | undefined, rateFrom: body.rateFrom, payoutFirst: body.payoutFirst });
+      saveDeposit(db, Number(id), { rate: body.rate, payout: body.payout as Payout | undefined, rateFrom: body.rateFrom, payoutFirst: body.payoutFirst, interestTo: body.interestTo as InterestTo | undefined });
     }
     if ((kind === 'currency' || kind === 'stock') && options.market) {
       // Новая валюта или акция: курсы с начала учёта по дням и цены прошлых месяцев; что не загрузилось, ждёт обновления
@@ -1722,9 +1725,9 @@ export function buildApp(options: AppOptions) {
         recalc: z.boolean().default(false),
       })
       .parse(req.body);
-    if (body.rate !== undefined || body.payout !== undefined || body.rateFrom !== undefined || body.payoutFirst !== undefined) {
+    if (body.rate !== undefined || body.payout !== undefined || body.rateFrom !== undefined || body.payoutFirst !== undefined || body.interestTo !== undefined) {
       if (pot.kind !== 'cash') throw new DomainError('Ставка бывает только у вклада в основной валюте.');
-      saveDeposit(db, potId, { rate: body.rate, payout: body.payout as Payout | undefined, rateFrom: body.rateFrom, payoutFirst: body.payoutFirst });
+      saveDeposit(db, potId, { rate: body.rate, payout: body.payout as Payout | undefined, rateFrom: body.rateFrom, payoutFirst: body.payoutFirst, interestTo: body.interestTo as InterestTo | undefined });
     }
     if (body.name !== undefined) {
       if (get(db, 'SELECT 1 x FROM pots WHERE ledger_id = ? AND name = ? AND id != ?', ledgerId, body.name, potId)) throw new DomainError('Вклад с таким названием уже есть.');

@@ -799,7 +799,7 @@ describe('основная валюта и копилки', () => {
     expect(await pot()).toMatchObject({ balance: k(1_000_000) + first });
     expect(await report('2024-02')).toMatchObject({ income: first, freeAfter: 0 });
     const income = (await call('GET', `${base}/entries?ym=2024-02`)).body[0];
-    expect(income).toMatchObject({ kind: 'income', potId: deposit, tags: ['проценты'] });
+    expect(income).toMatchObject({ kind: 'income', potId: deposit, tags: ['депозит'], source: 'Депозит' });
     const moves = (await call('GET', `${base}/pots/${deposit}/quotes`)).body.moves;
     expect(moves).toMatchObject([{ amount: first, linked: true }]);
     expect((await call('PUT', `${base}/pots/${deposit}/moves/${moves[0].id}`, { date: '2024-02-10', amount: k(1), comment: '' })).status).toBe(400);
@@ -822,6 +822,29 @@ describe('основная валюта и копилки', () => {
     expect((await pot()).interest.due).toMatchObject({ from: '2024-02-10', to: '2024-03-10' });
     expect((await call('PATCH', `${base}/pots/${deposit}`, { rate: null })).status).toBe(200);
     expect((await pot()).interest).toBeUndefined();
+  });
+
+  it('проценты в свободные: по настройке депозита или выбором при начислении, вклад не растёт', async () => {
+    const { call } = start();
+    const base = `/api/ledgers/${(await call('POST', '/api/ledgers', { name: 'Семья', startYm: '2024-01' })).body.id}`;
+    const id = (await call('POST', `${base}/pots`, { name: 'Депозит', kind: 'cash', openingBalance: k(1_000_000), rate: 12, payout: 'month', rateFrom: '2024-01-10', interestTo: 'free' })).body.id;
+    const pot = async () => (await call('GET', `${base}/pots`)).body.find((p: any) => p.id === id);
+    const report = async (ym: string) => (await call('GET', `${base}/summary?ym=${ym}`)).body.report;
+    expect(await pot()).toMatchObject({ interestTo: 'free' });
+
+    // По настройке: доход в свободные, вклад тот же, следующий период без процентов на проценты
+    const first = Math.round((k(1_000_000) * 12) / 100 / 365 * 31);
+    expect((await call('POST', `${base}/pots/${id}/interest`, { to: '2024-02-10' })).status).toBe(200);
+    expect(await pot()).toMatchObject({ balance: k(1_000_000) });
+    expect(await report('2024-02')).toMatchObject({ income: first, freeAfter: first });
+    expect((await pot()).interest.due).toMatchObject({ to: '2024-03-10', amount: Math.round((k(1_000_000) * 12) / 100 / 365 * 29) });
+
+    // Выбор при начислении важнее настройки; смена настройки прошлые начисления не двигает
+    expect((await call('POST', `${base}/pots/${id}/interest`, { to: '2024-03-10', amount: k(9_000), toFree: false })).status).toBe(200);
+    expect(await pot()).toMatchObject({ balance: k(1_009_000) });
+    expect((await call('PATCH', `${base}/pots/${id}`, { interestTo: 'pot' })).status).toBe(200);
+    expect(await pot()).toMatchObject({ interestTo: 'pot', balance: k(1_009_000) });
+    expect(await report('2024-03')).toMatchObject({ freeAfter: first });
   });
 
   it('депозит со ставкой сразу при создании: первая выплата не в день открытия', async () => {

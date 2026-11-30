@@ -36,7 +36,9 @@ function useDepositForm(optional = false) {
   const [from, setFrom] = useState(today());
   const [day, setDay] = useState('');
   const [first, setFirst] = useState('');
+  const [interestTo, setInterestTo] = useState<'pot' | 'free'>('pot');
   const load = (pot: Pot) => {
+    setInterestTo(pot.interestTo ?? 'pot');
     setRate(pot.rate ? String(pot.rate).replace('.', ',') : '');
     setPayout(pot.payout ?? 'month');
     setFrom(pot.rateFrom ?? today());
@@ -44,15 +46,15 @@ function useDepositForm(optional = false) {
     setFirst(pot.payoutFirst ?? '');
   };
   /** Поля запроса, null для обычного вклада или текст ошибки */
-  const body = (): { rate: number; payout: Payout; rateFrom: string; payoutFirst: string | null } | null | string => {
+  const body = (): { rate: number; payout: Payout; rateFrom: string; payoutFirst: string | null; interestTo: 'pot' | 'free' } | null | string => {
     if (optional && !rate.trim()) return null;
     const value = parseUnits(rate);
     if (!value || value <= 0 || value > 100) return 'Укажи ставку, например 14,5.';
-    if (payout === 'day') return { rate: value, payout, rateFrom: from, payoutFirst: null };
-    if (payout !== 'month') return { rate: value, payout, rateFrom: from, payoutFirst: first || null };
+    if (payout === 'day') return { rate: value, payout, rateFrom: from, payoutFirst: null, interestTo };
+    if (payout !== 'month') return { rate: value, payout, rateFrom: from, payoutFirst: first || null, interestTo };
     const n = day.trim() ? Number(day) : null;
     if (n !== null && (!Number.isInteger(n) || n < 1 || n > 31)) return 'День выплаты это число месяца от 1 до 31.';
-    return { rate: value, payout, rateFrom: from, payoutFirst: n === null ? null : firstPayout(from, n) };
+    return { rate: value, payout, rateFrom: from, payoutFirst: n === null ? null : firstPayout(from, n), interestTo };
   };
   const shown = !optional || !!rate.trim();
   const fields = (
@@ -71,6 +73,13 @@ function useDepositForm(optional = false) {
               <option value="month">Раз в месяц</option>
               <option value="quarter">Раз в квартал</option>
               <option value="year">Раз в год</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Куда идут проценты</span>
+            <select value={interestTo} onChange={(e) => setInterestTo(e.target.value as 'pot' | 'free')}>
+              <option value="pot">Во вклад: прибавляются к депозиту</option>
+              <option value="free">В свободные: выплата на карту</option>
             </select>
           </label>
           <div className="field"><span>Дата открытия: проценты идут со следующего дня</span><DateInput label="Дата открытия" value={from} onChange={setFrom} /></div>
@@ -102,6 +111,7 @@ function useDepositForm(optional = false) {
     setFrom(today());
     setDay('');
     setFirst('');
+    setInterestTo('pot');
   };
   return { load, reset, body, fields };
 }
@@ -628,8 +638,11 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
   const [editing, setEditing] = useState(false);
   const form = useDepositForm();
   const [sum, setSum] = useState('');
+  const [toFree, setToFree] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const due = pot.interest?.due ?? null;
+  // Куда пойдут проценты: как в настройке депозита, пока не выбрано другое
+  const free = toFree ?? pot.interestTo === 'free';
 
   async function run(fn: () => Promise<unknown>) {
     try {
@@ -637,6 +650,7 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
       setError(null);
       setEditing(false);
       setSum('');
+      setToFree(null);
       await onChanged();
     } catch (e) {
       setError((e as Error).message);
@@ -650,7 +664,7 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
   const confirm = () => {
     const value = sum.trim() ? parseMoney(sum) : due!.amount;
     if (!value || value <= 0) return setError('Проверь сумму процентов.');
-    return run(() => withRecalc((recalc) => api.post(`${base}/pots/${pot.id}/interest`, { to: due!.to, amount: value, recalc })));
+    return run(() => withRecalc((recalc) => api.post(`${base}/pots/${pot.id}/interest`, { to: due!.to, amount: value, toFree: free, recalc })));
   };
   const skip = async () => {
     if (!(await confirmAction(`Пропустить проценты за ${shortDate(due!.from)} – ${shortDate(due!.to)}? Следующий период посчитается от ${shortDate(due!.to)}.`))) return;
@@ -687,11 +701,17 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
             {pot.payout === 'day' ? `Набежало с ${shortDate(due.from)} по сегодня` : `Проценты за ${shortDate(due.from)} – ${shortDate(due.to)}`} по ставке {amount(pot.rate)}%: <b>{money(due.amount)}</b>. Если в банке другая сумма, впиши её.
           </span>
           {isAdmin && (
-            <div className="inline-form wrap">
+            <>
               <input aria-label="Проценты" inputMode="decimal" placeholder={toGroupedInput(due.amount)} value={sum} onChange={(e) => setSum(numberInput(e.target.value))} />
-              <Button small onClick={confirm}>Начислить</Button>
-              <Button small onClick={skip}>Пропустить</Button>
-            </div>
+              <select aria-label="Куда идут проценты" value={free ? 'free' : 'pot'} onChange={(e) => setToFree(e.target.value === 'free')}>
+                <option value="pot">Во вклад</option>
+                <option value="free">В свободные средства</option>
+              </select>
+              <div className="inline-form">
+                <Button small onClick={confirm}>Начислить</Button>
+                <Button small onClick={skip}>Пропустить</Button>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -701,7 +721,7 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
         </div>
       )}
       <p className="muted small">
-        Депозит {amount(pot.rate)}% годовых, начисление {PAYOUT_WORDS[pot.payout ?? 'month']}, открыт {shortDate(pot.rateFrom!)}
+        Депозит {amount(pot.rate)}% годовых, начисление {PAYOUT_WORDS[pot.payout ?? 'month']}{pot.interestTo === 'free' ? ' в свободные' : ''}, открыт {shortDate(pot.rateFrom!)}
         {pot.payout !== 'day' && !due && pot.interest?.next && `, следующая выплата ${shortDate(pot.interest.next)}`}.{' '}
         {isAdmin && <button type="button" className="link" onClick={open}>Изменить</button>}
       </p>

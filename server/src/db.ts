@@ -475,6 +475,12 @@ export function openDb(path: string): Db {
     // Депозит: дата первой выплаты, если день выплат не совпадает с днём открытия
     db.exec('ALTER TABLE pots ADD COLUMN payout_first TEXT');
   }
+  if (!all<{ name: string }>(db, 'PRAGMA table_info(pots)').some((c) => c.name === 'interest_to')) {
+    // Депозит: проценты прибавляются к вкладу ('pot') или выплачиваются в свободные ('free');
+    // у каждого начисления выбор свой (entries.interest_free), смена настройки прошлые не трогает
+    db.exec("ALTER TABLE pots ADD COLUMN interest_to TEXT NOT NULL DEFAULT 'pot'");
+    db.exec('ALTER TABLE entries ADD COLUMN interest_free INTEGER NOT NULL DEFAULT 0');
+  }
   const batchColumns = all<{ name: string }>(db, 'PRAGMA table_info(import_batches)');
   if (!batchColumns.some((c) => c.name === 'draft')) {
     // Черновик проверки выписки сохраняется при каждом изменении; sent_at отмечает отправку в учёт

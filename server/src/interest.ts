@@ -35,7 +35,11 @@ export interface DepositInput {
   rateFrom?: string;
   /** Дата первой выплаты, дальше выплаты с шагом периода в тот же день месяца; null значит через период от открытия */
   payoutFirst?: string | null;
+  /** Куда по умолчанию идут проценты: во вклад или в свободные средства */
+  interestTo?: InterestTo;
 }
+
+export type InterestTo = 'pot' | 'free';
 
 /** Ставка, выплаты и даты депозита у вклада в основной валюте; не переданное остаётся прежним. */
 export function saveDeposit(db: Db, potId: number, input: DepositInput): void {
@@ -43,6 +47,7 @@ export function saveDeposit(db: Db, potId: number, input: DepositInput): void {
     run(db, 'UPDATE pots SET rate = NULL WHERE id = ?', potId);
     return;
   }
+  if (input.interestTo) run(db, 'UPDATE pots SET interest_to = ? WHERE id = ?', input.interestTo, potId);
   const current = get<{ rate: number | null; payout: Payout | null; rateFrom: string | null; payoutFirst: string | null }>(
     db,
     'SELECT rate, payout, rate_from rateFrom, payout_first payoutFirst FROM pots WHERE id = ?',
@@ -129,13 +134,14 @@ function accrue(db: Db, potId: number, opening: number, rate: number, from: stri
 /**
  * Проценты по депозиту записываются доходом с привязкой к вкладу (entries.pot_id), а во вкладе появляется
  * вложение на ту же сумму и дату (pot_moves.entry_id). Свободные средства не меняются, доход виден в статистике.
+ * Проценты, выплаченные в свободные (entries.interest_free), вложения не получают: вклад не растёт, свободные растут.
  * Вложение следует за доходом: правка, удаление и отмена дохода переносятся сюда.
  */
 export function syncInterest(db: Db, ledgerId: number): void {
   const incomes = all<{ id: number; potId: number; date: string; amount: number }>(
     db,
     `SELECT e.id, e.pot_id potId, e.date, e.amount FROM entries e JOIN pots p ON p.id = e.pot_id
-     WHERE e.ledger_id = ? AND e.kind = 'income' AND p.kind = 'cash' AND e.inactive_at IS NULL`,
+     WHERE e.ledger_id = ? AND e.kind = 'income' AND p.kind = 'cash' AND e.interest_free = 0 AND e.inactive_at IS NULL`,
     ledgerId,
   );
   const wanted = new Map(incomes.map((e) => [e.id, e]));
