@@ -26,9 +26,14 @@ function canNotify(db: Db, userId: number, ledgerId: number): boolean {
   return !!get(db, 'SELECT 1 x FROM users WHERE id = ? AND notify = 1', userId) && ledgerNotify(db, userId, ledgerId);
 }
 
-/** Уведомления по базе включены у действующего участника. */
+/** Уведомления по базе включены у действующего участника, и база не заблокирована. */
 function ledgerNotify(db: Db, userId: number, ledgerId: number): boolean {
-  return !!get(db, 'SELECT 1 x FROM members WHERE ledger_id = ? AND user_id = ? AND inactive_at IS NULL AND notify = 1', ledgerId, userId);
+  return !!get(
+    db,
+    'SELECT 1 x FROM members m JOIN ledgers l ON l.id = m.ledger_id WHERE m.ledger_id = ? AND m.user_id = ? AND m.inactive_at IS NULL AND m.notify = 1 AND l.locked = 0',
+    ledgerId,
+    userId,
+  );
 }
 
 /**
@@ -147,11 +152,12 @@ export function takeNotices(db: Db, now = Date.now()): Notice[] {
   }
 
   // Напоминания о платежах: свои, поэтому приходят и при выключенных уведомлениях об операциях,
-  // но не по базе, где человек выключил уведомления или из которой вышел
+  // но не по базе, где человек выключил уведомления или из которой вышел. В заблокированной базе напоминания ждут разблокировки
   for (const r of all<{ id: number; ledger_id: number; user_id: number; comment: string; amount: number | null; due_date: string; due_time: string | null; repeat: string | null; units: number | null; currency: string | null }>(
     db,
     `SELECT r.id, r.ledger_id, r.user_id, r.comment, r.amount, r.due_date, r.due_time, r.repeat, r.units, p.currency
-     FROM reminders r LEFT JOIN pots p ON p.id = r.pot_id WHERE r.status = 'scheduled' AND r.inactive_at IS NULL AND r.remind_at <= ? ORDER BY r.remind_at`,
+     FROM reminders r JOIN ledgers l ON l.id = r.ledger_id LEFT JOIN pots p ON p.id = r.pot_id
+     WHERE r.status = 'scheduled' AND r.inactive_at IS NULL AND l.locked = 0 AND r.remind_at <= ? ORDER BY r.remind_at`,
     now,
   )) {
     run(db, `UPDATE reminders SET status = 'due' WHERE id = ?`, r.id);

@@ -8,6 +8,7 @@ import { openDb } from '../src/db.js';
 import { paceAlerts } from '../src/domain.js';
 import { createImportFromRows } from '../src/imports.js';
 import { BATCH_QUIET_MS, reminderAction, takeNotices } from '../src/notify.js';
+import { dueLedgers } from '../src/backup.js';
 import { backfillPotPrices, backfillRates, ensureRatesOn, freshenMarket, refreshMarket, type MarketSource } from '../src/market.js';
 import { nextInterest } from '../src/interest.js';
 import { suggestActions, merchantKey } from '../src/statements/classify.js';
@@ -375,6 +376,20 @@ describe('участники', () => {
     const last = (await ctx.call(2, 'POST', `${base}/leave`));
     expect(last.status).toBe(400);
     expect(last.body.error).toContain('последний участник');
+  });
+
+  it('заблокированная база не шлёт напоминаний и копий, после разблокировки напоминание приходит', async () => {
+    const ctx = setup();
+    const { base, fund } = await withMember(ctx);
+    const soon = Date.now() + 3_600_000;
+    const id = (await ctx.call(1, 'POST', `${base}/reminders`, { comment: 'КАСКО', amount: k(48_000), fundId: fund('Еда'), dueDate: '2026-10-20', remindAt: soon })).body.id;
+    ctx.db.prepare('UPDATE ledgers SET backup_enabled = 1, backup_last_sent_at = ? WHERE id = 1').run(new Date(0).toISOString());
+    expect(dueLedgers(ctx.db)).toEqual([1]);
+    expect((await ctx.call(1, 'PATCH', base, { locked: true })).status).toBe(200);
+    expect(takeNotices(ctx.db, soon)).toEqual([]);
+    expect(dueLedgers(ctx.db)).toEqual([]);
+    expect((await ctx.call(1, 'PATCH', base, { locked: false })).status).toBe(200);
+    expect(takeNotices(ctx.db, soon)).toEqual([expect.objectContaining({ chatId: 1, reminderId: id })]);
   });
 
   it('платёж по расписанию: напоминание в срок, перенос, подтверждение операцией, удаление', async () => {

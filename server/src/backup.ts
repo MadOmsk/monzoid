@@ -103,7 +103,7 @@ export async function sendBackup(db: Db, send: DocumentSender, ledgerId: number,
 /** Базы, которым пора отправить копию. Первая отправка через полный интервал после включения функции */
 export function dueLedgers(db: Db, now = new Date()): number[] {
   const due: number[] = [];
-  for (const l of all<{ id: number; backup_days: number; backup_last_sent_at: string | null }>(db, 'SELECT id, backup_days, backup_last_sent_at FROM ledgers WHERE backup_enabled = 1')) {
+  for (const l of all<{ id: number; backup_days: number; backup_last_sent_at: string | null }>(db, 'SELECT id, backup_days, backup_last_sent_at FROM ledgers WHERE backup_enabled = 1 AND locked = 0')) {
     if (!l.backup_last_sent_at) {
       run(db, 'UPDATE ledgers SET backup_last_sent_at = ? WHERE id = ?', now.toISOString(), l.id);
       continue;
