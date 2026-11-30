@@ -2217,6 +2217,27 @@ describe('проверка выписки', () => {
     expect(entries).toHaveLength(2);
     expect((await call(1, 'GET', `${base}/imports`)).body).toEqual([]);
   });
+  it('объединение вместе с разделением: части дают сумму вместе со слитыми строками', async () => {
+    const { db, call } = setup();
+    const { base, fund } = await ledger(call);
+    const ledgerId = Number(base.split('/').at(-1));
+    const row = (hash: string, amount: number, details: string): StatementRow => ({ hash, bank: 'kaspi', account: '1', date: '2026-10-10', amount, currency: 'KZT', op: 'Покупка', details, pending: false });
+    const batch = await createImportFromRows(db, async () => new Map(), ledgerId, 1, ['a.pdf'], [row('a', -k(10_000), 'MAGNUM'), row('b', -k(2_500), 'MAGNUM доплата')], []);
+    const rows = (await call(1, 'GET', `${base}/imports/${batch}`)).body.rows as { id: number; details: string }[];
+    const id = (details: string) => rows.find((r) => r.details === details)!.id;
+    const decide = (parts: { fundId: number; amount: number }[]) => call(1, 'POST', `${base}/imports/${batch}/decide`, {
+      decisions: [
+        { rowId: id('MAGNUM'), action: 'expense', parts: parts.map((p) => ({ ...p, comment: 'продукты' })) },
+        { rowId: id('MAGNUM доплата'), action: 'merge', intoRowId: id('MAGNUM') },
+      ],
+    });
+    // Части по сумме одной строки без слитой не проходят
+    expect((await decide([{ fundId: fund('Еда'), amount: k(7_000) }, { fundId: fund('Кафе'), amount: k(3_000) }])).status).toBe(400);
+    expect((await decide([{ fundId: fund('Еда'), amount: k(5_000) }, { fundId: fund('Кафе'), amount: k(7_500) }])).body).toEqual({ posted: 1, merged: 1, skipped: 0 });
+    const entries = (await call(1, 'GET', `${base}/entries?ym=2026-10`)).body;
+    expect(entries.map((e: any) => e.amount).sort((x: number, y: number) => x - y)).toEqual([k(5_000), k(7_500)]);
+  });
+
   it('черновик сохраняется, выписка отправляется целиком, отправку можно вернуть в черновик', async () => {
     const { db, call } = setup();
     const { base, fund } = await ledger(call);

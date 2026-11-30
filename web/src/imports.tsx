@@ -369,6 +369,11 @@ function ReviewCard({ base, row, draft, funds, members, tagOptions, incomeOption
       </li>
     );
   }
+  // Отдельный компонент: у редактируемой карточки свои хуки, а объединённая строка без них
+  return <EditCard base={base} row={row} draft={draft} funds={funds} members={members} tagOptions={tagOptions} incomeOptions={incomeOptions} baseCurrency={baseCurrency} isAdmin={isAdmin} ready={ready} blockReason={blockReason} effective={effective} mergedWith={mergedWith} mergeOptions={mergeOptions} onChange={onChange} />;
+}
+
+function EditCard({ base, row, draft, funds, members, tagOptions, incomeOptions, baseCurrency, isAdmin, ready, blockReason, effective, mergedWith, mergeOptions, onChange }: Parameters<typeof ReviewCard>[0]) {
   const options: [Action, string][] = [['expense', effective > 0 ? 'Возврат' : 'Расход']];
   if (isAdmin && row.amount > 0) options.push(['income', 'Доход']);
   if (isAdmin && row.amount < 0 && /Перевод/.test(row.op)) options.push(['settlement', 'Выплата']);
@@ -378,11 +383,44 @@ function ReviewCard({ base, row, draft, funds, members, tagOptions, incomeOption
   const total = foreign ? Math.abs(row.baseAmount ?? 0) : Math.abs(effective);
   const allocated = draft.parts.reduce((s, p) => s + (parseMoney(p.amount) ?? 0), 0);
   const setPart = (i: number, patch: Partial<Part>) => onChange({ parts: draft.parts.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  // Сколько должны давать части: в своей валюте вся сумма строки вместе со слитыми, в чужой то, что уже распределено
+  const target = (parts: Part[]) => (foreign ? parts.reduce((s, p) => s + (parseMoney(p.amount) ?? 0), 0) : total);
+  /** Подгоняет часть index так, чтобы части давали target; меньше нуля не уходит. */
+  const balance = (parts: Part[], index: number, sum: number) => {
+    const others = parts.reduce((s, p, j) => s + (j === index ? 0 : parseMoney(p.amount) ?? 0), 0);
+    return parts.map((p, j) => (j === index ? { ...p, amount: toInput(Math.max(sum - others, 0)) } : p));
+  };
+
+  /** Правка суммы части: сумма всех частей не меняется, разницу забирает последняя часть (или предпоследняя, если правят последнюю). */
+  function setAmount(i: number, text: string) {
+    const sum = target(draft.parts);
+    const parts = draft.parts.map((p, j) => (j === i ? { ...p, amount: text } : p));
+    if (parts.length < 2 || parseMoney(text) === null) return onChange({ parts });
+    const other = i === parts.length - 1 ? i - 1 : parts.length - 1;
+    onChange({ parts: balance(parts, other, sum) });
+  }
 
   function split() {
-    const left = Math.max(total - allocated, 0);
-    onChange({ parts: [...draft.parts, { fundId: '', amount: toInput(left), comment: '' }] });
+    // Первая часть сначала берёт всю сумму (вместе со слитыми строками), новая забирает из неё, когда в неё впишут сумму
+    const parts = draft.parts.length === 1 && !foreign ? [{ ...draft.parts[0], amount: toInput(total) }] : draft.parts;
+    const left = Math.max(target(parts) - parts.reduce((s, p) => s + (parseMoney(p.amount) ?? 0), 0), 0);
+    onChange({ parts: [...parts, { fundId: '', amount: left ? toInput(left) : '', comment: '' }] });
   }
+
+  function removePart(i: number) {
+    const sum = target(draft.parts);
+    const parts = draft.parts.filter((_, j) => j !== i);
+    // Сумма убранной части возвращается в последнюю
+    onChange({ parts: parts.length ? balance(parts, parts.length - 1, sum) : parts });
+  }
+
+  // Строку объединили или разъединили: итог изменился, и разницу берёт последняя часть
+  const lastTotal = useRef(total);
+  useEffect(() => {
+    if (lastTotal.current === total) return;
+    lastTotal.current = total;
+    if (!foreign && draft.action === 'expense' && draft.parts.length > 1) onChange({ parts: balance(draft.parts, draft.parts.length - 1, total) });
+  }, [total]);
 
   return (
     <li className={`review-card ${draft.action === 'skip' ? 'skipped' : ''} ${ready ? '' : 'incomplete'}`}>
@@ -422,9 +460,9 @@ function ReviewCard({ base, row, draft, funds, members, tagOptions, incomeOption
               <FundTiles collapsible funds={funds} value={part.fundId} onChange={(id) => setPart(i, { fundId: id ?? '' })} />
               {draft.parts.length > 1 && (
                 <div className="part-line">
-                  <input aria-label="Сумма части" inputMode="decimal" value={part.amount} onChange={(e) => setPart(i, { amount: numberInput(e.target.value) })} />
+                  <input aria-label="Сумма части" inputMode="decimal" value={part.amount} onChange={(e) => setAmount(i, numberInput(e.target.value))} />
                   <input aria-label="Комментарий части" placeholder="Что купили" value={part.comment} onChange={(e) => setPart(i, { comment: e.target.value })} />
-                  <button type="button" className="icon" aria-label="Убрать часть" onClick={() => onChange({ parts: draft.parts.filter((_, j) => j !== i) })}>×</button>
+                  <button type="button" className="icon" aria-label="Убрать часть" onClick={() => removePart(i)}>×</button>
                 </div>
               )}
             </div>
