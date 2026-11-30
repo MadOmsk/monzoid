@@ -307,7 +307,7 @@ function ValueCell({ value, delta, strong }: { value: number; delta: number; str
   );
 }
 
-type TotalsMode = 'money' | 'currency' | 'capital';
+type TotalsMode = 'money' | 'currency' | 'assets' | 'capital';
 
 function TotalsTable({ base, months: closedMonths, currency, currentYm }: { base: string; months: MonthReport[]; currency: string; currentYm: string }) {
   // Текущий незакрытый месяц: первой строкой «сейчас», цифры ещё меняются
@@ -331,46 +331,64 @@ function TotalsTable({ base, months: closedMonths, currency, currentYm }: { base
     const moneyDelta = m.freeDelta + m.fundsDelta;
     const currencyDelta = i === 0 ? m.currencyAfter : m.currencyAfter - months[i - 1].currencyAfter;
     const stocksDelta = i === 0 ? m.stocksAfter : m.stocksAfter - months[i - 1].stocksAfter;
-    return { m, potsDelta, assetsDelta, moneyDelta, currencyDelta, stocksDelta, totalDelta: moneyDelta + potsDelta + assetsDelta };
+    // Депозиты: вклады в основной валюте (стоимость вкладов без валюты и акций)
+    const deposits = m.potsAfter - m.currencyAfter - m.stocksAfter;
+    const depositsDelta = i === 0 ? deposits : deposits - (months[i - 1].potsAfter - months[i - 1].currencyAfter - months[i - 1].stocksAfter);
+    const investedDelta = i === 0 ? m.assetsInvested : m.assetsInvested - months[i - 1].assetsInvested;
+    const gain = m.assetsAfter - m.assetsInvested;
+    const gainDelta = i === 0 ? gain : gain - (months[i - 1].assetsAfter - months[i - 1].assetsInvested);
+    return { m, potsDelta, assetsDelta, moneyDelta, currencyDelta, stocksDelta, deposits, depositsDelta, investedDelta, gain, gainDelta, totalDelta: moneyDelta + potsDelta + assetsDelta };
   }).reverse();
   const hasAssets = months.some((m) => m.assetsAfter !== 0 || m.assetsInvested !== 0);
+  // Без активов вкладки «Активы» нет: запомненный выбор показывает «Итого»
+  const shownMode: TotalsMode = mode === 'assets' && !hasAssets ? 'capital' : mode;
   // Одна таблица с переключателем: все столбцы сразу не помещаются на экран телефона
   return (
     <>
       <h2>Деньги и капитал</h2>
-      <Segmented value={mode} options={[['money', baseName], ['currency', 'Валюта и акции'], ['capital', 'Весь капитал']]} onChange={setMode} />
+      <Segmented value={shownMode} options={[['money', baseName], ['currency', 'Вклады'], ...(hasAssets ? [['assets', 'Активы'] as [TotalsMode, string]] : []), ['capital', 'Итого']]} onChange={setMode} />
       <p className="muted small">
-        {mode === 'money'
+        {shownMode === 'money'
           ? `${baseName} это свободные средства и фонды.`
-          : mode === 'currency'
-          ? `${baseName} это свободные средства и фонды. Валюта и акции по курсу и котировкам на конец месяца.`
-          : `${baseName} это свободные средства и фонды. Вклады это валюта и акции по курсу на конец месяца${hasAssets ? ', активы это недвижимость и машины по оценке' : ''}.`}
+          : shownMode === 'currency'
+          ? `Депозиты это вклады в основной валюте, валюта и акции по курсу и котировкам на конец месяца.`
+          : shownMode === 'assets'
+          ? 'Недвижимость и машины: сколько за них заплачено, сколько они стоят по последней оценке и разница.'
+          : `${baseName} это свободные средства и фонды, вклады это депозиты, валюта и акции${hasAssets ? ', активы по оценке' : ''}.`}
       </p>
       <div className="table-wrap">
         <table className="compact-table">
           <thead>
-            {mode === 'money'
+            {shownMode === 'money'
               ? <tr><th>Месяц</th><th>Свободные</th><th>Фонды</th><th>{baseName}</th></tr>
-              : mode === 'currency'
-              ? <tr><th>Месяц</th><th>{baseName}</th><th>Валюта</th><th>Акции</th><th>Всего</th></tr>
+              : shownMode === 'currency'
+              ? <tr><th>Месяц</th><th>Депозиты</th><th>Валюта</th><th>Акции</th><th>Всего</th></tr>
+              : shownMode === 'assets'
+              ? <tr><th>Месяц</th><th>Вложено</th><th>Стоимость</th><th>Разница</th></tr>
               : <tr><th>Месяц</th><th>{baseName}</th><th>Вклады</th>{hasAssets && <th>Активы</th>}<th>Всего</th></tr>}
           </thead>
           <tbody>
-            {rows.map(({ m, moneyDelta, potsDelta, assetsDelta, currencyDelta, stocksDelta, totalDelta }) => (
+            {rows.map(({ m, moneyDelta, potsDelta, assetsDelta, currencyDelta, stocksDelta, deposits, depositsDelta, investedDelta, gain, gainDelta, totalDelta }) => (
               <tr key={m.ym} className={!m.closed && m.ym !== openYm ? 'open-month' : undefined}>
                 <th scope="row">{m.closed ? monthShort(m.ym) : m.ym === openYm ? <>сейчас<br /><small className="muted">{monthShort(m.ym)}</small></> : <>{monthShort(m.ym)}<br /><small className="muted">не закрыт</small></>}</th>
-                {mode === 'money' ? (
+                {shownMode === 'money' ? (
                   <>
                     <ValueCell value={m.freeAfter} delta={m.freeDelta} />
                     <ValueCell value={m.fundsAfter} delta={m.fundsDelta} />
                     <ValueCell value={m.moneyAfter} delta={moneyDelta} strong />
                   </>
-                ) : mode === 'currency' ? (
+                ) : shownMode === 'currency' ? (
                   <>
-                    <ValueCell value={m.moneyAfter} delta={moneyDelta} />
+                    <ValueCell value={deposits} delta={depositsDelta} />
                     <ValueCell value={m.currencyAfter} delta={currencyDelta} />
                     <ValueCell value={m.stocksAfter} delta={stocksDelta} />
-                    <ValueCell value={m.moneyAfter + m.currencyAfter + m.stocksAfter} delta={moneyDelta + currencyDelta + stocksDelta} strong />
+                    <ValueCell value={m.potsAfter} delta={depositsDelta + currencyDelta + stocksDelta} strong />
+                  </>
+                ) : shownMode === 'assets' ? (
+                  <>
+                    <ValueCell value={m.assetsInvested} delta={investedDelta} />
+                    <ValueCell value={m.assetsAfter} delta={assetsDelta} strong />
+                    <ValueCell value={gain} delta={gainDelta} />
                   </>
                 ) : (
                   <>
