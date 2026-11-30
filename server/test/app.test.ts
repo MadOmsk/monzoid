@@ -1917,6 +1917,21 @@ describe('операции в обработке', () => {
     expect(report.spentTotal).toBe(50000);
   });
 
+  it('выписку можно отменить целиком до отправки и вернуть на проверку', async () => {
+    const { call, base, upload } = await start();
+    const id = await upload([stmtRow({ hash: 'c1', op: 'Покупка', pending: false }), stmtRow({ hash: 'c2', date: '2026-10-29', op: 'Покупка', pending: false })]);
+    expect((await call(1, 'GET', `${base}/imports`)).body).toHaveLength(1);
+    expect((await call(1, 'POST', `${base}/imports/${id}/cancel`)).body).toEqual({ rows: 2 });
+    // Ничего не ждёт проверки и ничего не попало в учёт
+    expect((await call(1, 'GET', `${base}/imports`)).body).toEqual([]);
+    expect((await call(1, 'GET', `${base}/summary?ym=2026-10`)).body.report.spentTotal).toBe(0);
+    expect((await call(1, 'POST', `${base}/imports/${id}/cancel`)).status).toBe(400);
+    expect((await call(1, 'GET', `${base}/imports/sent`)).body).toMatchObject([{ id, skipped: 2, posted: 0 }]);
+    // Возврат из отправленных снова даёт проверить все строки
+    expect((await call(1, 'POST', `${base}/imports/${id}/revert`)).body).toMatchObject({ rows: 2, entries: 0 });
+    expect((await call(1, 'GET', `${base}/imports/${id}`)).body.rows).toHaveLength(2);
+  });
+
   it('другая сумма или дальняя дата считаются новой операцией', async () => {
     const { call, base, upload } = await start();
     await upload([stmtRow({})]);

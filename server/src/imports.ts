@@ -358,6 +358,20 @@ export function revertImport(db: Db, ledgerId: number, batchId: number, actor: {
   });
 }
 
+/**
+ * Отмена всей выписки до отправки: все её строки отмечаются «пропустить», в учёт ничего не попадает.
+ * Выписка уходит в отправленные, оттуда её можно вернуть на проверку (revertImport).
+ */
+export function cancelImport(db: Db, ledgerId: number, batchId: number, actor: { userId: number; isAdmin: boolean }) {
+  batchOwner(db, ledgerId, batchId, actor);
+  return tx(db, () => {
+    const rows = Number(run(db, `UPDATE import_rows SET decision = 'skipped' WHERE batch_id = ? AND decision = 'pending'`, batchId).changes);
+    if (!rows) throw new DomainError('В этой выписке нет операций, ждущих проверки.');
+    run(db, `UPDATE import_batches SET sent_at = datetime('now') WHERE id = ?`, batchId);
+    return { rows };
+  });
+}
+
 export function listOpenImports(db: Db, ledgerId: number) {
   return all(
     db,

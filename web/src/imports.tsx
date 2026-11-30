@@ -273,9 +273,30 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
     }
   }
 
+  async function cancelAll() {
+    if (!(await confirmAction(`Отменить всю выписку? Все операции (${rows.length}) будут пропущены, в учёт ничего не попадёт. Вернуть выписку на проверку можно в «Отправленных выписках».`))) return;
+    setSending(true);
+    try {
+      await api.put(`${base}/imports/${batchId}/draft`, { draft: drafts });
+      saved.current = draftJson;
+      await api.post(`${base}/imports/${batchId}/cancel`);
+      await onChanged();
+      onClose();
+    } catch (e) {
+      setSaveError((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
   return (
     <div className="screen with-footer">
       <Header title="Проверка выписки" onBack={() => leaveForm(onClose)} />
+      {rows.length > 0 && (
+        <div className="inline-form">
+          <Button small disabled={sending} onClick={cancelAll}>Отменить всю выписку</Button>
+        </div>
+      )}
       {data.warnings.map((w) => <Banner key={w} kind="warn">{w}</Banner>)}
       {saveError && <Banner kind="error">{saveError}</Banner>}
       {rows.length === 0 && <Banner kind="ok">Новых операций нет.</Banner>}

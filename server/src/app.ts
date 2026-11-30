@@ -11,7 +11,7 @@ import { defaultFundEmoji } from './emoji.js';
 import { affectsTotals, changeDates, listChanges, logChange, requestChanges, revertChange, snapshot, type EntryState } from './changes.js';
 import { BACKUP_INTERVALS, backupSettings, sendBackup, updateBackupSettings, type DocumentSender } from './backup.js';
 import { assertWritable, buildReports, closeMonth, createVirtualMember, DomainError, ensurePlans, hiddenFundIds, isClosed, isVirtual, leaveLedger, leavePreview, memberDebts, mergeVirtualMember, paceAlerts, reopenMonth, stopCredits, syncCredits, ymOf } from './domain.js';
-import { applyDecisions, createImport, getImport, listOpenImports, listSentImports, revertImport, saveDraft, type UploadedFile } from './imports.js';
+import { applyDecisions, cancelImport, createImport, getImport, listOpenImports, listSentImports, revertImport, saveDraft, type UploadedFile } from './imports.js';
 import { listQueue, processQueue, removeQueued } from './queue.js';
 import { syncProceeds } from './proceeds.js';
 import { interestReminders, nextInterest, PAYOUTS, saveDeposit, type InterestTo, type Payout } from './interest.js';
@@ -1878,6 +1878,12 @@ export function buildApp(options: AppOptions) {
     const { ledgerId, userId, isAdmin } = access(req);
     const { recalc } = z.object({ recalc: z.boolean().default(false) }).parse(req.body ?? {});
     return revertImport(db, ledgerId, Number((req.params as any).id), { userId, isAdmin }, recalc);
+  });
+
+  // Отмена всей выписки до отправки: всё пропускается разом, вернуть можно из отправленных
+  app.post(`${L}/imports/:id/cancel`, async (req) => {
+    const { ledgerId, userId, isAdmin } = access(req);
+    return cancelImport(db, ledgerId, Number((req.params as any).id), { userId, isAdmin });
   });
 
   app.get(`${L}/incomes/category-options`, async (req) => {
