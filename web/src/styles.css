@@ -594,3 +594,9 @@ tr.open-month th, tr.open-month td { opacity: .55; }
 .banner.notice { text-align: left; display: flex; flex-direction: column; gap: 2px; }
 .notice-title { font-weight: 600; }
 .notice-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--danger); vertical-align: middle; }
+
+/* Итог месяца на «Месяце»: выделен рамкой и подложкой цвета акцента во всех оформлениях */
+:root .facts.result { background: color-mix(in srgb, var(--accent) 9%, var(--card)); border: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+:root .facts.result .result-total { border-top: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+:root .facts.result .result-total dt { color: var(--text); font-weight: 600; }
+:root .facts.result .result-total dd { font-size: 1.2em; font-weight: 700; }

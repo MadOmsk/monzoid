@@ -66,6 +66,10 @@ export function MonthScreen({ base, userId, ym, currentYm, onYm, onFund, onPlan,
   // Доход с вкладов и активов тоже отдельно, в «Доходы» не входит
   const assetIncome = report.assetIncome ?? 0;
   const income = report.income - assetIncome;
+  // Проценты по депозитам: оставшиеся на вкладе идут отдельной строкой итога, выплаченные в свободные уже в свободных
+  const interestKept = report.interestKept ?? 0;
+  const interestFree = (report.interest ?? 0) - interestKept;
+  const monthTotal = report.freeDelta + report.fundsDelta + interestKept;
   const hasMoves = report.potMoves !== 0 || report.assetCosts > 0 || report.assetMoves !== 0 || assetIncome !== 0;
 
   // Прошлые месяцы (закрытые и нет): кнопки наверху, у текущего внизу после фондов
@@ -182,17 +186,21 @@ export function MonthScreen({ base, userId, ym, currentYm, onYm, onFund, onPlan,
         </>
       )}
 
-      {/* У открытого месяца плашек нет: показываем, что уйдёт в свободные при закрытии, если доходы и план не изменятся */}
-      {!report.closed && (
-        <>
-          <dl className="facts">
-            <div><dt>В свободные при закрытии</dt><dd className={tone(report.freeDelta)}>{signed(report.freeDelta)}</dd></div>
-            <div><dt>В фонды при закрытии</dt><dd className={tone(report.fundsDelta)}>{signed(report.fundsDelta)}</dd></div>
-            <div><dt>Всего</dt><dd className={tone(report.freeDelta + report.fundsDelta)}><b>{signed(report.freeDelta + report.fundsDelta)}</b></dd></div>
-          </dl>
-          <p className="muted small">Свободные: доходы минус весь план месяца, с корректировками, переносами и вкладами. Фонды: остаток плана и переносы. Изменится, если добавятся доходы, траты или поменяется план.</p>
-        </>
-      )}
+      {/* Итог месяца у всех месяцев: у открытого это то, что уйдёт при закрытии, если доходы и план не изменятся.
+          Проценты, оставшиеся на депозите, отдельной строкой: в свободные и фонды они не попадают */}
+      <h2>Итог месяца</h2>
+      <dl className="facts result">
+        <div><dt>В свободные{report.closed ? '' : ' при закрытии'}</dt><dd className={tone(report.freeDelta)}>{signed(report.freeDelta)}</dd></div>
+        <div><dt>В фонды{report.closed ? '' : ' при закрытии'}</dt><dd className={tone(report.fundsDelta)}>{signed(report.fundsDelta)}</dd></div>
+        {interestKept !== 0 && <div><dt>Проценты на депозитах</dt><dd className={tone(interestKept)}>{signed(interestKept)}</dd></div>}
+        <div className="result-total"><dt>Всего</dt><dd className={tone(monthTotal)}>{signed(monthTotal)}</dd></div>
+      </dl>
+      <p className="muted small">
+        Свободные: доходы минус весь план месяца, с корректировками, переносами и вкладами. Фонды: остаток плана и переносы.
+        {interestKept !== 0 && ' Проценты на депозитах: начисленные и оставшиеся на вкладе, в свободные и фонды не входят.'}
+        {interestFree !== 0 && ` Проценты, выплаченные в свободные (${money(interestFree)}), уже в строке свободных.`}
+        {!report.closed && ' Изменится, если добавятся доходы, траты или поменяется план.'}
+      </p>
 
       {imports?.map((b) => (
         <button key={b.id} className="banner warn as-button" onClick={() => onImport(b.id)}>

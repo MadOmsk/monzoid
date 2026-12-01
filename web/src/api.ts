@@ -135,6 +135,10 @@ export interface MonthReport {
   income: number;
   /** Доход с вкладов и активов (часть income) */
   assetIncome: number;
+  /** Проценты по депозитам за месяц */
+  interest: number;
+  /** Проценты, оставшиеся на депозите (не в свободных и не в фондах) */
+  interestKept: number;
   plannedTotal: number;
   spentTotal: number;
   freeDelta: number;

@@ -340,6 +340,9 @@ function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; 
     return { m, potsDelta, assetsDelta, moneyDelta, currencyDelta, stocksDelta, deposits, depositsDelta, investedDelta, gain, gainDelta, totalDelta: moneyDelta + potsDelta + assetsDelta };
   }).reverse();
   const hasAssets = months.some((m) => m.assetsAfter !== 0 || m.assetsInvested !== 0);
+  // Проценты по депозитам: столбец во «Вкладах», если они хоть раз начислялись
+  const hasInterest = months.some((m) => (m.interest ?? 0) !== 0);
+  const interestTotal = months.reduce((s, m) => s + (m.interest ?? 0), 0);
   // Без активов вкладки «Активы» нет: запомненный выбор показывает «Итого»
   const shownMode: TotalsMode = mode === 'assets' && !hasAssets ? 'capital' : mode;
   // Одна таблица с переключателем: все столбцы сразу не помещаются на экран телефона
@@ -351,7 +354,7 @@ function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; 
         {shownMode === 'money'
           ? `${baseName} это свободные средства и фонды.`
           : shownMode === 'currency'
-          ? `Депозиты это вклады в основной валюте, валюта и акции по курсу и котировкам на конец месяца.`
+          ? `Депозиты это вклады в основной валюте, валюта и акции по курсу и котировкам на конец месяца.${hasInterest ? ` Проценты это начисленный доход с депозитов за месяц, всего ${money(interestTotal)}.` : ''}`
           : shownMode === 'assets'
           ? 'Недвижимость и машины: сколько за них заплачено, сколько они стоят по последней оценке и разница.'
           : `${baseName} это свободные средства и фонды, вклады это депозиты, валюта и акции${hasAssets ? ', активы по оценке' : ''}.`}
@@ -362,7 +365,7 @@ function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; 
             {shownMode === 'money'
               ? <tr><th>Месяц</th><th>Свободные</th><th>Фонды</th><th>{baseName}</th></tr>
               : shownMode === 'currency'
-              ? <tr><th>Месяц</th><th>Депозиты</th><th>Валюта</th><th>Акции</th><th>Всего</th></tr>
+              ? <tr><th>Месяц</th><th>Депозиты</th>{hasInterest && <th>Проценты</th>}<th>Валюта</th><th>Акции</th><th>Всего</th></tr>
               : shownMode === 'assets'
               ? <tr><th>Месяц</th><th>Вложено</th><th>Стоимость</th><th>Разница</th></tr>
               : <tr><th>Месяц</th><th>{baseName}</th><th>Вклады</th>{hasAssets && <th>Активы</th>}<th>Всего</th></tr>}
@@ -380,6 +383,7 @@ function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; 
                 ) : shownMode === 'currency' ? (
                   <>
                     <ValueCell value={deposits} delta={depositsDelta} />
+                    {hasInterest && <td className={tone(m.interest)}>{m.interest ? signedCell(m.interest) : ''}</td>}
                     <ValueCell value={m.currencyAfter} delta={currencyDelta} />
                     <ValueCell value={m.stocksAfter} delta={stocksDelta} />
                     <ValueCell value={m.potsAfter} delta={depositsDelta + currencyDelta + stocksDelta} strong />
@@ -438,6 +442,8 @@ const MAX_OTHER_COLUMNS = 2;
 const SALARY = 'ЗП ';
 const isSalary = (category: string) => category.startsWith(SALARY);
 const OTHER = 'Прочее';
+// Проценты по депозитам всегда своим столбцом, не прячутся в «Прочее»
+const DEPOSIT = 'Депозит';
 // Цвет линии закреплён за строкой таблицы
 const CATEGORY_VARS = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5', '--series-6'];
 // Пустой месяц без нуля, чтобы суммы читались
@@ -471,6 +477,7 @@ function categoryRows(data: IncomeCategory[]) {
   // Зарплаты всегда отдельно по людям; из остального крупные отдельно, мелкие в «Прочее»
   const others = [...byCategory.entries()].filter(([name]) => !isSalary(name)).sort((a, b) => b[1] - a[1]).map(([name]) => name);
   const own = new Set(others.length > MAX_OTHER_COLUMNS + 1 ? others.slice(0, MAX_OTHER_COLUMNS).filter((c) => c !== OTHER) : others);
+  if (byCategory.has(DEPOSIT)) own.add(DEPOSIT);
   return { rowOf: (category: string) => (isSalary(category) || own.has(category) ? category : OTHER) };
 }
 

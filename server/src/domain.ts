@@ -38,6 +38,10 @@ export interface MonthReport {
   income: number;
   /** Часть доходов, привязанная к вкладу или активу (проценты по депозитам, аренда): на «Месяце» отдельной строкой */
   assetIncome: number;
+  /** Проценты по депозитам (доходы, привязанные к вкладу в основной валюте): в статистике отдельным столбцом */
+  interest: number;
+  /** Часть процентов, оставшаяся на депозите: не в свободных и не в фондах, отдельной строкой в итоге месяца */
+  interestKept: number;
   plannedTotal: number;
   spentTotal: number;
   /** Доходы минус план, плюс корректировки, минус переводы в копилки */
@@ -138,6 +142,14 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
     `SELECT substr(date, 1, 7) ym, SUM(amount) total FROM entries WHERE ledger_id = ? AND kind = 'income' AND pot_id IS NOT NULL AND inactive_at IS NULL GROUP BY ym`,
     ledgerId,
   );
+  // kept: проценты, вложенные в депозит (не «в свободные» и не во вклад, который учитывается в свободных)
+  const interestIncomes = all<{ ym: string; total: number; kept: number }>(
+    db,
+    `SELECT substr(e.date, 1, 7) ym, SUM(e.amount) total, SUM(CASE WHEN e.interest_free = 0 AND p.in_free = 0 THEN e.amount ELSE 0 END) kept
+     FROM entries e JOIN pots p ON p.id = e.pot_id
+     WHERE e.ledger_id = ? AND e.kind = 'income' AND p.kind = 'cash' AND e.inactive_at IS NULL GROUP BY ym`,
+    ledgerId,
+  );
   const adjustments = all<{ ym: string; total: number }>(
     db,
     'SELECT substr(date, 1, 7) ym, SUM(amount) total FROM adjustments WHERE ledger_id = ? AND inactive_at IS NULL GROUP BY ym',
@@ -201,6 +213,8 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
   const byYm = (rows: { ym: string; total: number }[]) => new Map(rows.map((r) => [r.ym, r.total]));
   const incomeMap = byYm(incomes);
   const assetIncomeMap = byYm(assetIncomes);
+  const interestMap = byYm(interestIncomes);
+  const interestKeptMap = new Map(interestIncomes.map((r) => [r.ym, r.kept]));
   const adjustmentMap = byYm(adjustments);
   const moveMap = byYm(moves);
   const assetMoveMap = byYm(assetMoves);
@@ -288,6 +302,8 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
       closed: closed.has(ym),
       income,
       assetIncome: assetIncomeMap.get(ym) ?? 0,
+      interest: interestMap.get(ym) ?? 0,
+      interestKept: interestKeptMap.get(ym) ?? 0,
       plannedTotal,
       spentTotal,
       freeDelta,
