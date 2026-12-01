@@ -791,9 +791,8 @@ describe('основная валюта и копилки', () => {
     expect(nextInterest(db, deposit, '2024-02-09')).toEqual({ due: null, remind: false, next: '2024-02-10', expected: first });
     // Выплата 10 февраля за дни с 10 января по 9 февраля
     expect(nextInterest(db, deposit, '2024-02-15').due).toEqual({ from: '2024-01-10', to: '2024-02-10', last: '2024-02-09', amount: first });
-    // В день выплаты начислить уже можно, напоминание со следующего дня
-    expect(nextInterest(db, deposit, '2024-02-10')).toMatchObject({ due: { to: '2024-02-10' }, remind: false });
-    expect(nextInterest(db, deposit, '2024-02-11')).toMatchObject({ remind: true });
+    // В день выплаты уже можно начислить, напоминание в тот же день
+    expect(nextInterest(db, deposit, '2024-02-10')).toMatchObject({ due: { to: '2024-02-10' }, remind: true });
     expect((await pot()).interest.due).toMatchObject({ to: '2024-02-10', amount: first });
 
     // Подтверждение: доход с тегом «проценты», во вкладе вложение на ту же сумму, свободные не меняются
@@ -863,17 +862,18 @@ describe('основная валюта и копилки', () => {
     expect(names('2024-01-31')).toEqual([]);
     // 1 февраля: у ежедневного набежало за январь; у ежемесячного выплата только 20 февраля
     expect(names('2024-02-01')).toEqual(['Каждый день']);
-    // Ежемесячный: в день выплаты ещё нет, со следующего дня есть
-    expect(names('2024-02-20')).toEqual(['Каждый день']);
-    expect(names('2024-02-21')).toEqual(['Каждый день', 'Раз в месяц']);
+    // Ежемесячный: накануне выплаты ещё нет, в день выплаты есть
+    expect(names('2024-02-19')).toEqual(['Каждый день']);
+    expect(names('2024-02-20')).toEqual(['Каждый день', 'Раз в месяц']);
     await call('POST', `${base}/pots/${monthly}/interest`, { to: '2024-02-20' });
     expect(names('2024-02-25')).toEqual(['Каждый день']);
-    // Начислили в феврале: до марта ежедневного нет; ежемесячный следующий раз после выплаты 20 марта
+    // Начислили в феврале: до марта ежедневного нет; ежемесячный следующий раз в день выплаты 20 марта
     // Доход 25 февраля пишется напрямую, как будто начислили в тот день
     db.prepare(`INSERT INTO entries (ledger_id, date, kind, amount, description, comment, pot_id, created_by) VALUES (?, '2024-02-25', 'income', ?, '', 'Проценты', ?, 1)`).run(ledgerId, k(1_000), daily);
     expect(names('2024-02-27')).toEqual([]);
     expect(names('2024-03-01')).toEqual(['Каждый день']);
-    expect(names('2024-03-21')).toEqual(['Каждый день', 'Раз в месяц']);
+    expect(names('2024-03-19')).toEqual(['Каждый день']);
+    expect(names('2024-03-20')).toEqual(['Каждый день', 'Раз в месяц']);
   });
 
   it('депозит со ставкой сразу при создании: первая выплата не в день открытия', async () => {

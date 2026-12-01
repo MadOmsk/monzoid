@@ -87,7 +87,7 @@ export interface InterestPeriod {
  * сегодняшний день ещё не закончился.
  * Пополнения и снятия внутри периода учитываются с их даты.
  * due: проценты, которые можно начислить; remind: пора напомнить (у ежедневного раз в месяц, у выплат раз в период
- * со следующего дня после выплаты); next: следующее начисление;
+ * с дня выплаты); next: следующее начисление;
  * expected: сколько ожидается в день next по нынешнему остатку (только у выплат раз в период, пока прошлые подтверждены).
  */
 export function nextInterest(
@@ -132,11 +132,11 @@ export function nextInterest(
   // У выплат раз в период считаются дни с from по день перед выплатой; accrue считает дни после своего from
   const last = daily ? to : addDays(to, -1);
   const amount = daily ? accrue(db, potId, pot.opening, pot.rate, from, to, true) : accrue(db, potId, pot.opening, pot.rate, addDays(from, -1), last, false);
-  return { due: { from, to, last, amount }, remind: daily ? addMonths(from, 1) <= today : to < today, next: daily ? addDays(today, 1) : to, expected: null };
+  return { due: { from, to, last, amount }, remind: daily ? addMonths(from, 1) <= today : true, next: daily ? addDays(today, 1) : to, expected: null };
 }
 
 /**
- * Напоминание на «Месяце». Выплаты раз в период: со следующего дня после выплаты, пока её не начислили или не пропустили.
+ * Напоминание на «Месяце». Выплаты раз в период: с дня выплаты, пока её не начислили или не пропустили.
  * Ежедневные: раз в календарный месяц, с его первого дня, если есть что начислить за прошедшее и в этом месяце ещё
  * не начисляли: ни доходом с датой в этом месяце, ни начислением, внесённым в этом месяце.
  */
@@ -148,7 +148,7 @@ export function interestReminders(db: Db, ledgerId: number, today: string): { po
       const { due } = nextInterest(db, p.id, today);
       if (!due) return [];
       const item = { potId: p.id, name: p.name, amount: due.amount, from: due.from, to: due.to, last: due.last };
-      if (p.payout !== 'day') return due.to < today ? [item] : [];
+      if (p.payout !== 'day') return [item];
       if (due.from >= monthStart) return [];
       const accrued = get(
         db,
