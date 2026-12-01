@@ -700,7 +700,7 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
       {due && (
         <div className={`banner ${pot.interest?.remind ? 'warn' : 'info'} stack`}>
           <span>
-            {pot.payout === 'day' ? `Набежало с ${shortDate(due.from)} по сегодня` : `Проценты за ${shortDate(due.from)} – ${shortDate(due.to)}`} по ставке {amount(pot.rate)}%: <b>{money(due.amount)}</b>. Если в банке другая сумма, впиши её.
+            {pot.payout === 'day' ? `Набежало с ${shortDate(due.from)} по ${shortDate(due.to)} включительно` : `Проценты за ${shortDate(due.from)} – ${shortDate(due.to)}`} по ставке {amount(pot.rate)}%: <b>{money(due.amount)}</b>. Если в банке другая сумма, впиши её.
           </span>
           {isAdmin && (
             <>

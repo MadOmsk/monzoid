@@ -861,7 +861,7 @@ describe('основная валюта и копилки', () => {
     expect(names('2024-02-01')).toEqual(['Каждый день']);
     expect(names('2024-02-25')).toEqual(['Каждый день']);
     // Начислили в феврале: до марта ежедневного нет, ежемесячный ждёт 1 марта
-    // Ежедневный начисляется по сегодня, поэтому доход 25 февраля пишется напрямую
+    // Доход 25 февраля пишется напрямую, как будто начислили в тот день
     db.prepare(`INSERT INTO entries (ledger_id, date, kind, amount, description, comment, pot_id, created_by) VALUES (?, '2024-02-25', 'income', ?, '', 'Проценты', ?, 1)`).run(ledgerId, k(1_000), daily);
     expect(names('2024-02-27')).toEqual([]);
     expect(names('2024-03-01')).toEqual(['Каждый день', 'Раз в месяц']);
@@ -900,14 +900,16 @@ describe('основная валюта и копилки', () => {
     await call('PATCH', `${base}/pots/${id}`, { payout: 'quarter' });
     expect(nextInterest(db, id, '2024-02-20')).toMatchObject({ due: null, remind: false, next: '2024-04-25' });
 
-    // Каждый день: проценты и на вчерашние проценты, начислить можно по сегодня, напоминание раз в месяц
+    // Каждый день: проценты и на вчерашние проценты, начислить можно по вчера, напоминание раз в месяц
     const daily = (await call('POST', `${base}/pots`, { name: 'Ежедневный', kind: 'cash', openingBalance: k(1_000_000), rate: 12, payout: 'day', rateFrom: '2024-01-10', payoutFirst: '2024-01-25' })).body.id;
     expect((await call('GET', `${base}/pots`)).body.find((p: any) => p.id === daily)).toMatchObject({ payout: 'day', payoutFirst: null });
     let total = 0;
-    for (let i = 0; i < 5; i++) total += ((k(1_000_000) + total) * 12) / 100 / 365;
-    expect(nextInterest(db, daily, '2024-01-15')).toEqual({ due: { from: '2024-01-10', to: '2024-01-15', amount: Math.round(total) }, remind: false, next: '2024-01-16', expected: null });
+    for (let i = 0; i < 4; i++) total += ((k(1_000_000) + total) * 12) / 100 / 365;
+    expect(nextInterest(db, daily, '2024-01-15')).toEqual({ due: { from: '2024-01-10', to: '2024-01-14', amount: Math.round(total) }, remind: false, next: '2024-01-16', expected: null });
     expect(nextInterest(db, daily, '2024-02-10')).toMatchObject({ remind: true });
     expect(nextInterest(db, daily, '2024-01-10')).toEqual({ due: null, remind: false, next: '2024-01-11', expected: null });
+    // День после открытия ещё не закончился: начислять нечего
+    expect(nextInterest(db, daily, '2024-01-11')).toEqual({ due: null, remind: false, next: '2024-01-12', expected: null });
   });
 
   it('пустой вклад удаляется, вклад с записями нет', async () => {
