@@ -139,6 +139,10 @@ export interface MonthReport {
   interest: number;
   /** Проценты, оставшиеся на депозите (не в свободных и не в фондах) */
   interestKept: number;
+  /** Изменение стоимости вкладов за месяц сверх вложенного (курсы, котировки) */
+  potsGain: number;
+  /** Изменение оценки активов за месяц сверх уплаченного */
+  assetsGain: number;
   plannedTotal: number;
   spentTotal: number;
   freeDelta: number;

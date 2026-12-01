@@ -42,6 +42,10 @@ export interface MonthReport {
   interest: number;
   /** Часть процентов, оставшаяся на депозите: не в свободных и не в фондах, отдельной строкой в итоге месяца */
   interestKept: number;
+  /** Изменение стоимости вкладов за месяц сверх вложенного: курсы валют и котировки акций (в первом месяце 0) */
+  potsGain: number;
+  /** Изменение оценки активов за месяц сверх уплаченного (в первом месяце 0) */
+  assetsGain: number;
   plannedTotal: number;
   spentTotal: number;
   /** Доходы минус план, плюс корректировки, минус переводы в копилки */
@@ -227,6 +231,9 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
   // Стартовые свободные задаются корректировкой первого месяца; к ним то, что уже лежало во вкладах со свободными
   let free = [...inFreeIds].reduce((sum, id) => sum + potHoldings.get(id)!.invested, 0);
   const reports: MonthReport[] = [];
+  // Разница стоимости и вложенного на конец прошлого месяца: из неё прирост стоимости за месяц
+  let prevPotsGain: number | null = null;
+  let prevAssetsGain: number | null = null;
 
   for (let ym = ledger.start_ym; ym <= toYm; ym = nextYm(ym)) {
     const monthFunds: MonthFund[] = [];
@@ -297,6 +304,12 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
       else cashInvested += holding.invested;
     }
     const fundsAfter = [...balances.values()].reduce((a, b) => a + b, 0);
+    const potsGainNow = pots - potsInvested;
+    const assetsGainNow = assets - assetsInvested;
+    const potsGain = prevPotsGain === null ? 0 : potsGainNow - prevPotsGain;
+    const assetsGain = prevAssetsGain === null ? 0 : assetsGainNow - prevAssetsGain;
+    prevPotsGain = potsGainNow;
+    prevAssetsGain = assetsGainNow;
     reports.push({
       ym,
       closed: closed.has(ym),
@@ -304,6 +317,8 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
       assetIncome: assetIncomeMap.get(ym) ?? 0,
       interest: interestMap.get(ym) ?? 0,
       interestKept: interestKeptMap.get(ym) ?? 0,
+      potsGain,
+      assetsGain,
       plannedTotal,
       spentTotal,
       freeDelta,

@@ -600,3 +600,6 @@ tr.open-month th, tr.open-month td { opacity: .55; }
 :root .facts.result .result-total { border-top: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 :root .facts.result .result-total dt { color: var(--text); font-weight: 600; }
 :root .facts.result .result-total dd { font-size: 1.2em; font-weight: 700; }
+/* Части свободных идут с отступом, их сумма «В свободные» под ними */
+:root .facts.result .result-part { padding-left: 12px; font-size: .94em; }
+:root .facts.result .result-sum dt { color: var(--text); }

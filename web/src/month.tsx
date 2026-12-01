@@ -69,7 +69,16 @@ export function MonthScreen({ base, userId, ym, currentYm, onYm, onFund, onPlan,
   // Проценты по депозитам: оставшиеся на вкладе идут отдельной строкой итога, выплаченные в свободные уже в свободных
   const interestKept = report.interestKept ?? 0;
   const interestFree = (report.interest ?? 0) - interestKept;
-  const monthTotal = report.freeDelta + report.fundsDelta + interestKept;
+  // Свободные по частям: доходы минус план (без процентов, оставшихся на депозите), корректировки, переносы,
+  // покупки и продажи вкладов и активов за свободные, расходы по активам; части в сумме дают «В свободные»
+  const incomeMinusPlan = report.income - interestKept - report.plannedTotal;
+  const assetCosts = report.assetCosts ?? 0;
+  const freePurchases = report.freeDelta - incomeMinusPlan - report.adjustments - report.transfers + assetCosts;
+  // Прирост или потеря стоимости вкладов (курсы, котировки) и активов (оценка): тоже часть итога месяца
+  const potsGain = report.potsGain ?? 0;
+  const assetsGain = report.assetsGain ?? 0;
+  // «Всего» это изменение капитала: покупки и продажи вкладов в него не входят, деньги только переходят из свободных во вклады
+  const monthTotal = report.freeDelta - freePurchases + report.fundsDelta + interestKept + potsGain + assetsGain;
   const hasMoves = report.potMoves !== 0 || report.assetCosts > 0 || report.assetMoves !== 0 || assetIncome !== 0;
 
   // Прошлые месяцы (закрытые и нет): кнопки наверху, у текущего внизу после фондов
@@ -190,14 +199,23 @@ export function MonthScreen({ base, userId, ym, currentYm, onYm, onFund, onPlan,
           Проценты, оставшиеся на депозите, отдельной строкой: в свободные и фонды они не попадают */}
       <h2>Итог месяца</h2>
       <dl className="facts result">
-        <div><dt>В свободные{report.closed ? '' : ' при закрытии'}</dt><dd className={tone(report.freeDelta)}>{signed(report.freeDelta)}</dd></div>
+        <div className="result-part"><dt>Доходы минус план</dt><dd className={tone(incomeMinusPlan)}>{signed(incomeMinusPlan)}</dd></div>
+        {report.adjustments !== 0 && <div className="result-part"><dt>Корректировки</dt><dd className={tone(report.adjustments)}>{signed(report.adjustments)}</dd></div>}
+        {report.transfers !== 0 && <div className="result-part"><dt>Переносы в свободные</dt><dd className={tone(report.transfers)}>{signed(report.transfers)}</dd></div>}
+        {freePurchases !== 0 && <div className="result-part"><dt>{freePurchases < 0 ? 'Куплено во вклады и активы' : 'Продано из вкладов и активов'}</dt><dd className={tone(freePurchases)}>{signed(freePurchases)}</dd></div>}
+        {assetCosts !== 0 && <div className="result-part"><dt>Расходы по активам</dt><dd className={tone(-assetCosts)}>{signed(-assetCosts)}</dd></div>}
+        <div className="result-sum"><dt>В свободные{report.closed ? '' : ' при закрытии'}</dt><dd className={tone(report.freeDelta)}>{signed(report.freeDelta)}</dd></div>
         <div><dt>В фонды{report.closed ? '' : ' при закрытии'}</dt><dd className={tone(report.fundsDelta)}>{signed(report.fundsDelta)}</dd></div>
         {interestKept !== 0 && <div><dt>Проценты на депозитах</dt><dd className={tone(interestKept)}>{signed(interestKept)}</dd></div>}
-        <div className="result-total"><dt>Всего</dt><dd className={tone(monthTotal)}>{signed(monthTotal)}</dd></div>
+        {potsGain !== 0 && <div><dt>Курсы валют и акций</dt><dd className={tone(potsGain)}>{signed(potsGain)}</dd></div>}
+        {assetsGain !== 0 && <div><dt>Оценка активов</dt><dd className={tone(assetsGain)}>{signed(assetsGain)}</dd></div>}
+        <div className="result-total"><dt>Всего, капитал</dt><dd className={tone(monthTotal)}>{signed(monthTotal)}</dd></div>
       </dl>
       <p className="muted small">
-        Свободные: доходы минус весь план месяца, с корректировками, переносами и вкладами. Фонды: остаток плана и переносы.
+        Свободные: доходы минус весь план месяца{report.adjustments !== 0 || report.transfers !== 0 ? ', с корректировками и переносами' : ''}{freePurchases !== 0 ? ', плюс покупки и продажи вкладов и активов за свободные (оплаты из вкладов возвращают деньги)' : ''}{assetCosts !== 0 ? ', минус расходы по активам' : ''}. Фонды: остаток плана и переносы. Всего: насколько изменился весь капитал; покупки и продажи вкладов в него не входят, деньги только переходят из свободных во вклады.
         {interestKept !== 0 && ' Проценты на депозитах: начисленные и оставшиеся на вкладе, в свободные и фонды не входят.'}
+        {potsGain !== 0 && ' Курсы валют и акций: насколько изменилась стоимость вкладов сверх вложенного и снятого.'}
+        {assetsGain !== 0 && ' Оценка активов: изменение оценки недвижимости и машин сверх уплаченного.'}
         {interestFree !== 0 && ` Проценты, выплаченные в свободные (${money(interestFree)}), уже в строке свободных.`}
         {!report.closed && ' Изменится, если добавятся доходы, траты или поменяется план.'}
       </p>
