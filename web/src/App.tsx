@@ -4,7 +4,7 @@ import { ReminderForm, type Reminder } from './reminders';
 import { api, startParam, telegram, useLoad, type Ledger, type Me } from './api';
 import { BASE_CURRENCIES, setBaseCurrency, setEmojis } from './format';
 import { confirmLeave, startBackNavigation, useBack } from './back';
-import { Banner, Button, Field, Segmented, Spinner } from './ui';
+import { Banner, Button, Field, MonthNav, Segmented, Spinner } from './ui';
 import { EntriesScreen, EntryForm, type EntryKind, type EntryPeriod } from './entries';
 import { HistoryScreen } from './history';
 import { ImportScreen } from './imports';
@@ -241,6 +241,8 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
         {(tab === 'month' || tab === 'entries') && (
           <div className="sticky-head">
             <Segmented value={tab} options={[['month', 'Месяц'], ['entries', 'Операции']]} onChange={setTab} />
+            {/* Месяц в закреплённой шапке: при прокрутке видно, какой месяц открыт */}
+            {tab === 'month' && <MonthNav ym={ym} onYm={setYm} min={ledger.startYm} max={me.currentYm} />}
           </div>
         )}
         {tab === 'month' && (

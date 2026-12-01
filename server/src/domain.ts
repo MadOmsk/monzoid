@@ -46,6 +46,9 @@ export interface MonthReport {
   potsGain: number;
   /** Изменение оценки активов за месяц сверх уплаченного (в первом месяце 0) */
   assetsGain: number;
+  /** Изменение стоимости вкладов и активов за месяц целиком: вложения, снятия, курсы, оценки */
+  potsChange: number;
+  assetsChange: number;
   plannedTotal: number;
   spentTotal: number;
   /** Доходы минус план, плюс корректировки, минус переводы в копилки */
@@ -234,6 +237,14 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
   // Разница стоимости и вложенного на конец прошлого месяца: из неё прирост стоимости за месяц
   let prevPotsGain: number | null = null;
   let prevAssetsGain: number | null = null;
+  // Стоимость на начало учёта: для первого месяца это вложенное до него (цены тогда неизвестны)
+  let prevPots = 0;
+  let prevAssets = 0;
+  for (const [id, holding] of potHoldings) {
+    if (inFreeIds.has(id)) continue;
+    if (assetIds.has(id)) prevAssets += holding.invested;
+    else prevPots += holding.invested;
+  }
 
   for (let ym = ledger.start_ym; ym <= toYm; ym = nextYm(ym)) {
     const monthFunds: MonthFund[] = [];
@@ -310,6 +321,10 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
     const assetsGain = prevAssetsGain === null ? 0 : assetsGainNow - prevAssetsGain;
     prevPotsGain = potsGainNow;
     prevAssetsGain = assetsGainNow;
+    const potsChange = pots - prevPots;
+    const assetsChange = assets - prevAssets;
+    prevPots = pots;
+    prevAssets = assets;
     reports.push({
       ym,
       closed: closed.has(ym),
@@ -319,6 +334,8 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
       interestKept: interestKeptMap.get(ym) ?? 0,
       potsGain,
       assetsGain,
+      potsChange,
+      assetsChange,
       plannedTotal,
       spentTotal,
       freeDelta,

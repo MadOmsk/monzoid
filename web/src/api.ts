@@ -148,6 +148,9 @@ export interface MonthReport {
   potsGain: number;
   /** Изменение оценки активов за месяц сверх уплаченного */
   assetsGain: number;
+  /** Изменение стоимости вкладов и активов за месяц целиком */
+  potsChange: number;
+  assetsChange: number;
   plannedTotal: number;
   spentTotal: number;
   freeDelta: number;
