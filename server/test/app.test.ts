@@ -1550,6 +1550,18 @@ describe('записи не удаляются', () => {
 });
 
 describe('настройки базы', () => {
+  it('дробная часть сумм: по курсу, без дробных и с дробными', async () => {
+    const { call } = setup();
+    const { base } = await ledger(call);
+    // Тенге дешевле 0.1 доллара: по умолчанию без дробных
+    expect((await call(1, 'GET', '/api/me')).body.ledgers[0]).toMatchObject({ decimalsMode: 'auto', autoDecimals: 0, decimals: 0 });
+    expect((await call(1, 'PATCH', base, { decimals: 2 })).status).toBe(200);
+    expect((await call(1, 'GET', '/api/me')).body.ledgers[0]).toMatchObject({ decimalsMode: 2, decimals: 2 });
+    expect((await call(1, 'PATCH', base, { decimals: 'auto' })).status).toBe(200);
+    expect((await call(1, 'GET', '/api/me')).body.ledgers[0]).toMatchObject({ decimalsMode: 'auto', decimals: 0 });
+    expect((await call(1, 'PATCH', base, { decimals: 1 })).status).toBe(400);
+  });
+
   it('заблокированная база только читается', async () => {
     const { call } = setup();
     const { base, fund } = await ledger(call);

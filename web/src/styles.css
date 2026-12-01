@@ -603,3 +603,10 @@ tr.open-month th, tr.open-month td { opacity: .55; }
 /* Части свободных идут с отступом, их сумма «В свободные» под ними */
 :root .facts.result .result-part { padding-left: 12px; font-size: .94em; }
 :root .facts.result .result-sum dt { color: var(--text); }
+/* «Деньги» в статистике: пять столбцов на узком экране, части свободных мельче и с меньшими отступами */
+:root .compact-table.money-split th, :root .compact-table.money-split td { padding-left: 2px; padding-right: 2px; }
+:root .compact-table.money-split th:first-child { padding-left: 4px; }
+:root .compact-table.money-split tbody th small { font-size: 11px; }
+:root .compact-table.money-split th:last-child, :root .compact-table.money-split td:last-child { padding-right: 5px; }
+:root .compact-table.money-split thead th { font-size: 12px; }
+:root .compact-table.money-split td.flow { font-size: 12px; padding-left: 5px; }

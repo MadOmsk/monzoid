@@ -404,6 +404,10 @@ export function openDb(path: string): Db {
   if (!ledgerColumns.some((c) => c.name === 'currency')) {
     db.exec(`ALTER TABLE ledgers ADD COLUMN currency TEXT NOT NULL DEFAULT 'KZT'`);
   }
+  // Дробная часть сумм на экране: NULL по курсу валюты (дешевле 0.1 доллара без дробных), 0 без дробных, 2 с дробными
+  if (!ledgerColumns.some((c) => c.name === 'decimals')) {
+    db.exec('ALTER TABLE ledgers ADD COLUMN decimals INTEGER');
+  }
   if (!ledgerColumns.some((c) => c.name === 'locked')) {
     db.exec('ALTER TABLE ledgers ADD COLUMN locked INTEGER NOT NULL DEFAULT 0');
     // Пустая тема: цвета Telegram

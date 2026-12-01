@@ -13,17 +13,22 @@ const SYMBOLS: Record<string, string> = { KZT: '₸', USD: '$', EUR: '€', RUB:
 // Экран показывает одну базу за раз, поэтому основная валюта задаётся один раз при её открытии
 let baseSymbol = '₸';
 
-export function setBaseCurrency(code: string): void {
+// Точные суммы с дробной частью или без: задаётся в настройках бюджета, по умолчанию по курсу валюты
+let exact = number;
+
+export function setBaseCurrency(code: string, decimals: 0 | 2 = 0): void {
   baseSymbol = SYMBOLS[code] ?? code;
+  exact = decimals ? new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : number;
 }
 
 export function symbol(code?: string): string {
   return code ? (SYMBOLS[code] ?? code) : baseSymbol;
 }
 
-/** Суммы приходят в сотых долях валюты, на экране округляются до целых. */
+/** Суммы приходят в сотых долях валюты; дробная часть видна, если так выбрано для бюджета. */
 export function money(tiyn: number): string {
-  return `${number.format(Math.round(tiyn / 100)).replace('-', '−')}\u00a0${baseSymbol}`;
+  const value = exact === number ? Math.round(tiyn / 100) : tiyn / 100;
+  return `${exact.format(value).replace('-', '−')}\u00a0${baseSymbol}`;
 }
 
 /** Для таблиц, где знак валюты вынесен в заголовок. */

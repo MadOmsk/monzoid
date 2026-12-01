@@ -45,6 +45,17 @@ export function SettingsScreen({ base, ledger, onChanged, onBack }: { base: stri
       <Field label="Название"><input value={name} disabled={ledger.locked} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Первый месяц учёта"><input type="month" value={startYm} max={today().slice(0, 7)} disabled={ledger.locked} onChange={(e) => setStartYm(e.target.value)} /></Field>
       <Field label="Основная валюта" hint="Выбирается при создании бюджета и не меняется."><input value={ledger.currency} disabled /></Field>
+      <Field label="Дробная часть в суммах">
+        <Segmented<'auto' | '0' | '2'>
+          value={String(ledger.decimalsMode ?? 'auto') as 'auto' | '0' | '2'}
+          options={[['auto', 'По курсу'], ['0', 'Без дробных'], ['2', 'С дробными']]}
+          onChange={(next) => { setSaved(false); void patch({ decimals: next === 'auto' ? 'auto' : Number(next) }); }}
+        />
+      </Field>
+      <p className="muted small">
+        По курсу: валюта дешевле 0,1 доллара показывается без дробных, остальные с двумя знаками; для {ledger.currency} сейчас {ledger.autoDecimals ? 'с дробными' : 'без дробных'}.
+        Считается всё точно, до сотых, меняется только вид. В таблицах статистики и крупных итогах суммы всегда целые, чтобы помещались на экран.
+      </p>
       <p className="muted small">Свободные средства на начало учёта задаются корректировкой первого месяца: «Бюджет» → «Корректировки».</p>
       <Button primary disabled={ledger.locked} onClick={save}>Сохранить</Button>
     </>

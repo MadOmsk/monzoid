@@ -135,7 +135,7 @@ export function NewLedger({ currentYm, inviteError, onCreated, onCancel }: { cur
 }
 
 function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: Ledger; me: Me; inviteError: string | null; onSwitch: (id: number) => void; onChanged: () => Promise<void> }) {
-  setBaseCurrency(ledger.currency);
+  setBaseCurrency(ledger.currency, ledger.decimals ?? 0);
   setEmojis(ledger.fundEmojis ?? {}, ledger.memberEmojis ?? {}, me.user.fundEmoji ?? true, me.user.memberEmoji ?? true);
   // Схема по режиму; в режиме «Системная» меняется вслед за устройством, без перезапуска
   useEffect(() => {

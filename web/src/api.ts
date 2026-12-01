@@ -100,6 +100,11 @@ export interface Ledger {
   name: string;
   startYm: string;
   currency: string;
+  /** Знаков после запятой в точных суммах: выбранное в настройках или по курсу валюты */
+  decimals: 0 | 2;
+  decimalsMode: 'auto' | 0 | 2;
+  /** Что будет при «по курсу» */
+  autoDecimals: 0 | 2;
   locked: boolean;
   role: 'admin' | 'member';
   displayName: string;

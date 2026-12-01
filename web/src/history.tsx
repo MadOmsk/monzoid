@@ -298,11 +298,12 @@ function LineChart<T extends { ym: string }>({ rows, series: allSeries, label, t
   );
 }
 
-function ValueCell({ value, delta, strong }: { value: number; delta: number; strong?: boolean }) {
+function ValueCell({ value, delta, strong, extra }: { value: number; delta: number; strong?: boolean; extra?: React.ReactNode }) {
   return (
     <td>
       <div>{strong ? <b>{cell(value)}</b> : cell(value)}</div>
       <div className={`cell-delta ${tone(delta) || 'muted'}`}>{signedCell(delta)}</div>
+      {extra}
     </td>
   );
 }
@@ -337,10 +338,15 @@ function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; 
     const investedDelta = i === 0 ? m.assetsInvested : m.assetsInvested - months[i - 1].assetsInvested;
     const gain = m.assetsAfter - m.assetsInvested;
     const gainDelta = i === 0 ? gain : gain - (months[i - 1].assetsAfter - months[i - 1].assetsInvested);
-    return { m, potsDelta, assetsDelta, moneyDelta, currencyDelta, stocksDelta, deposits, depositsDelta, investedDelta, gain, gainDelta, totalDelta: moneyDelta + potsDelta + assetsDelta };
+    // Изменение свободных по частям: доходы минус план (в текущем месяце план по прожитым дням) и всё остальное,
+    // что тратилось из свободных или возвращалось в них (вклады, активы, корректировки, переносы)
+    const plan = !m.closed && m.ym === openYm ? Math.round(m.plannedTotal * planShare(m.ym)) : m.plannedTotal;
+    const incomeMinusPlan = m.income - (m.interestKept ?? 0) - plan;
+    const freeSpent = m.freeDelta - incomeMinusPlan;
+    return { m, incomeMinusPlan, freeSpent, potsDelta, assetsDelta, moneyDelta, currencyDelta, stocksDelta, deposits, depositsDelta, investedDelta, gain, gainDelta, totalDelta: moneyDelta + potsDelta + assetsDelta };
   }).reverse();
   const hasAssets = months.some((m) => m.assetsAfter !== 0 || m.assetsInvested !== 0);
-  // Проценты по депозитам: столбец во «Вкладах», если они хоть раз начислялись
+  // Проценты по депозитам: третьей строкой в ячейке депозитов
   const hasInterest = months.some((m) => (m.interest ?? 0) !== 0);
   const interestTotal = months.reduce((s, m) => s + (m.interest ?? 0), 0);
   // Без активов вкладки «Активы» нет: запомненный выбор показывает «Итого»
@@ -352,38 +358,38 @@ function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; 
       <Segmented value={shownMode} options={[['money', baseName], ['currency', 'Вклады'], ...(hasAssets ? [['assets', 'Активы'] as [TotalsMode, string]] : []), ['capital', 'Итого']]} onChange={setMode} />
       <p className="muted small">
         {shownMode === 'money'
-          ? `${baseName} это свободные средства и фонды.`
+          ? 'Изменение за месяц по частям, как в итоге месяца: «Доход − план» и «Траты» это свободные, траты это покупки вкладов и активов, расходы по активам, корректировки и переносы. Вместе с изменением фондов они дают изменение денег под остатком в последнем столбце.'
           : shownMode === 'currency'
-          ? `Депозиты это вклады в основной валюте, валюта и акции по курсу и котировкам на конец месяца.${hasInterest ? ` Проценты это начисленный доход с депозитов за месяц, всего ${money(interestTotal)}.` : ''}`
+          ? `Депозиты это вклады в основной валюте, валюта и акции по курсу и котировкам на конец месяца.${hasInterest ? ` Третья строка у депозитов: начисленные за месяц проценты (всего ${money(interestTotal)}).` : ''}`
           : shownMode === 'assets'
           ? 'Недвижимость и машины: сколько за них заплачено, сколько они стоят по последней оценке и разница.'
           : `${baseName} это свободные средства и фонды, вклады это депозиты, валюта и акции${hasAssets ? ', активы по оценке' : ''}.`}
       </p>
       <div className="table-wrap">
-        <table className="compact-table">
+        <table className={`compact-table${shownMode === 'money' || shownMode === 'currency' ? ' money-split' : ''}`}>
           <thead>
             {shownMode === 'money'
-              ? <tr><th>Месяц</th><th>Свободные</th><th>Фонды</th><th>{baseName}</th></tr>
+              ? <tr><th>Месяц</th><th>Доход<br />− план</th><th>Траты<br />своб.</th><th>Фонды</th><th>{baseName}</th></tr>
               : shownMode === 'currency'
-              ? <tr><th>Месяц</th><th>Депозиты</th>{hasInterest && <th>Проценты</th>}<th>Валюта</th><th>Акции</th><th>Всего</th></tr>
+              ? <tr><th>Месяц</th><th>Депозиты</th><th>Валюта</th><th>Акции</th><th>Всего</th></tr>
               : shownMode === 'assets'
               ? <tr><th>Месяц</th><th>Вложено</th><th>Стоимость</th><th>Разница</th></tr>
               : <tr><th>Месяц</th><th>{baseName}</th><th>Вклады</th>{hasAssets && <th>Активы</th>}<th>Всего</th></tr>}
           </thead>
           <tbody>
-            {rows.map(({ m, moneyDelta, potsDelta, assetsDelta, currencyDelta, stocksDelta, deposits, depositsDelta, investedDelta, gain, gainDelta, totalDelta }) => (
+            {rows.map(({ m, incomeMinusPlan, freeSpent, moneyDelta, potsDelta, assetsDelta, currencyDelta, stocksDelta, deposits, depositsDelta, investedDelta, gain, gainDelta, totalDelta }) => (
               <tr key={m.ym} className={!m.closed && m.ym !== openYm ? 'open-month' : undefined}>
                 <th scope="row">{m.closed ? monthShort(m.ym) : m.ym === openYm ? <>сейчас<br /><small className="muted">{monthShort(m.ym)}</small></> : <>{monthShort(m.ym)}<br /><small className="muted">не закрыт</small></>}</th>
                 {shownMode === 'money' ? (
                   <>
-                    <ValueCell value={m.freeAfter} delta={m.freeDelta} />
-                    <ValueCell value={m.fundsAfter} delta={m.fundsDelta} />
+                    <td className={`flow ${tone(incomeMinusPlan)}`}>{signedCell(incomeMinusPlan)}</td>
+                    <td className={`flow ${tone(freeSpent)}`}>{signedCell(freeSpent)}</td>
+                    <td className={`flow ${tone(m.fundsDelta)}`}>{signedCell(m.fundsDelta)}</td>
                     <ValueCell value={m.moneyAfter} delta={moneyDelta} strong />
                   </>
                 ) : shownMode === 'currency' ? (
                   <>
-                    <ValueCell value={deposits} delta={depositsDelta} />
-                    {hasInterest && <td className={tone(m.interest)}>{m.interest ? signedCell(m.interest) : ''}</td>}
+                    <ValueCell value={deposits} delta={depositsDelta} extra={m.interest ? <div className="cell-delta muted">проц. {signedCell(m.interest)}</div> : null} />
                     <ValueCell value={m.currencyAfter} delta={currencyDelta} />
                     <ValueCell value={m.stocksAfter} delta={stocksDelta} />
                     <ValueCell value={m.potsAfter} delta={depositsDelta + currencyDelta + stocksDelta} strong />

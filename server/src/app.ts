@@ -304,14 +304,23 @@ export function buildApp(options: AppOptions) {
     return { fundEmojis: funds, memberEmojis: Object.fromEntries(members.filter((m) => m.emoji).map((m) => [m.name, m.emoji])) as Record<string, string> };
   }
 
+  // Валюты, которые и без курса заведомо дешевле 0.1 доллара
+  const CHEAP_CURRENCIES = new Set(['KZT', 'RUB', 'KGS', 'UZS', 'TRY']);
+  /** Знаков после запятой по умолчанию: валюта дешевле 0.1 доллара без дробных, иначе две */
+  function autoDecimals(currency: string): 0 | 2 {
+    const usd = convert(db, 1, currency, 'USD');
+    if (usd) return usd.rate < 0.1 ? 0 : 2;
+    return CHEAP_CURRENCIES.has(currency) ? 0 : 2;
+  }
+
   function listLedgers(userId: number) {
-    return all<{ locked: number }>(
+    return all<{ locked: number; currency: string; decimals: number | null }>(
       db,
-      `SELECT l.id, l.name, l.start_ym startYm, l.currency, l.locked, m.role, m.display_name displayName,
+      `SELECT l.id, l.name, l.start_ym startYm, l.currency, l.locked, l.decimals, m.role, m.display_name displayName,
          (SELECT json_group_object(f.name, f.emoji) FROM funds f WHERE f.ledger_id = l.id AND f.emoji <> '') fundEmojis
        FROM ledgers l JOIN members m ON m.ledger_id = l.id WHERE m.user_id = ? AND m.inactive_at IS NULL ORDER BY l.id`,
       userId,
-    ).map((l) => ({ ...l, locked: !!l.locked, ...ledgerEmojis((l as unknown as { id: number }).id, JSON.parse((l as { fundEmojis?: string }).fundEmojis ?? '{}') as Record<string, string>) }));
+    ).map((l) => ({ ...l, locked: !!l.locked, decimalsMode: l.decimals === null ? 'auto' : l.decimals, autoDecimals: autoDecimals(l.currency), decimals: l.decimals ?? autoDecimals(l.currency), ...ledgerEmojis((l as unknown as { id: number }).id, JSON.parse((l as { fundEmojis?: string }).fundEmojis ?? '{}') as Record<string, string>) }));
   }
 
   app.get('/api/me', async (req) => {
@@ -427,7 +436,7 @@ export function buildApp(options: AppOptions) {
   app.patch(L, async (req) => {
     const { ledgerId } = access(req, true);
     const body = z
-      .object({ name: Name.optional(), startYm: Ym.optional(), locked: z.boolean().optional() })
+      .object({ name: Name.optional(), startYm: Ym.optional(), locked: z.boolean().optional(), decimals: z.union([z.literal('auto'), z.literal(0), z.literal(2)]).optional() })
       .parse(req.body);
     const locked = !!get<{ locked: number }>(db, 'SELECT locked FROM ledgers WHERE id = ?', ledgerId)!.locked;
     if (locked && body.locked !== false && (body.name !== undefined || body.startYm !== undefined)) {
@@ -443,6 +452,8 @@ export function buildApp(options: AppOptions) {
     if (body.name !== undefined) run(db, 'UPDATE ledgers SET name = ? WHERE id = ?', body.name, ledgerId);
     if (body.startYm !== undefined) run(db, 'UPDATE ledgers SET start_ym = ? WHERE id = ?', body.startYm, ledgerId);
     if (body.locked !== undefined) run(db, 'UPDATE ledgers SET locked = ? WHERE id = ?', body.locked ? 1 : 0, ledgerId);
+    // Отображение сумм меняется и в заблокированном бюджете: на данные оно не влияет
+    if (body.decimals !== undefined) run(db, 'UPDATE ledgers SET decimals = ? WHERE id = ?', body.decimals === 'auto' ? null : body.decimals, ledgerId);
     return { ok: true };
   });
 
