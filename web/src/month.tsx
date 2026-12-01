@@ -130,6 +130,7 @@ export function MonthScreen({ base, userId, ym, currentYm, onYm, onFund, onPlan,
           <div className="tile hero">
             <span>Свободные средства</span>
             <strong>{money(totals.freeAfter)}</strong>
+            {totals.freeInPots !== 0 && <small>из них на депозитах {money(totals.freeInPots)}</small>}
             <small>{during} <span className={tone(totals.freeDelta)}>{signed(totals.freeDelta)}</span></small>
           </div>
           <div className="tile">

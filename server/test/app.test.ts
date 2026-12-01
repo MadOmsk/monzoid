@@ -774,6 +774,33 @@ describe('основная валюта и копилки', () => {
     expect(await free()).toBe(0);
   });
 
+  it('вклад в свободных: вложение свободные не меняет, остаток входит в них, перевод от сделок прибавляется', async () => {
+    const { db, call } = start();
+    await refreshMarket(db, market(), '2026-11-02');
+    const base = `/api/ledgers/${(await call('POST', '/api/ledgers', { name: 'Семья', startYm: '2026-10' })).body.id}`;
+    const deals = (await call('POST', `${base}/pots`, { name: 'Деньги от сделок', kind: 'cash', openingBalance: k(5000) })).body.id;
+    const dep = (await call('POST', `${base}/pots`, { name: 'Депозит', kind: 'cash' })).body.id;
+    const usd = (await call('POST', `${base}/pots`, { name: 'Доллары', kind: 'currency', currency: 'USD' })).body.id;
+    const report = async () => (await call('GET', `${base}/summary?ym=2026-10`)).body.report;
+    expect((await call('POST', `${base}/pots/${dep}/moves`, { date: '2026-10-03', amount: k(500), units: 0, comment: '' })).status).toBe(200);
+    expect(await report()).toMatchObject({ freeAfter: -k(500), freeInPots: 0, potsAfter: k(5500), totalAfter: k(5000) });
+
+    expect((await call('PATCH', `${base}/pots/${usd}`, { inFree: true })).status).toBe(400);
+    expect((await call('PATCH', `${base}/pots/${dep}`, { inFree: true })).status).toBe(200);
+    expect((await call('GET', `${base}/pots`)).body.find((p: any) => p.id === dep)).toMatchObject({ inFree: true });
+    expect(await report()).toMatchObject({ freeAfter: 0, freeInPots: k(500), potsAfter: k(5000), totalAfter: k(5000) });
+
+    // Перевод из денег от сделок прибавляется к свободным, «Всего» не меняется
+    expect((await call('POST', `${base}/pots/transfer`, { fromPotId: deals, toPotId: dep, date: '2026-10-05', amount: k(1000), comment: '' })).status).toBe(200);
+    expect(await report()).toMatchObject({ freeAfter: k(1000), freeInPots: k(1500), potsAfter: k(4000), totalAfter: k(5000) });
+
+    // Закрытый месяц: снять отметку можно только с согласием на пересчёт
+    expect((await call('POST', `${base}/months/2026-10/close`)).status).toBe(200);
+    expect((await call('PATCH', `${base}/pots/${dep}`, { inFree: false })).status).toBe(409);
+    expect((await call('PATCH', `${base}/pots/${dep}`, { inFree: false, recalc: true })).status).toBe(200);
+    expect(await report()).toMatchObject({ freeAfter: -k(500), freeInPots: 0, totalAfter: k(5000) });
+  });
+
   it('проценты по депозиту: сложный процент по дням, начисляются только с подтверждением, доход идёт во вклад', async () => {
     const { db, app, call } = start();
     const base = `/api/ledgers/${(await call('POST', '/api/ledgers', { name: 'Семья', startYm: '2024-01' })).body.id}`;

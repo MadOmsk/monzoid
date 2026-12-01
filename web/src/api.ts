@@ -155,6 +155,8 @@ export interface MonthReport {
   assetCosts: number;
   freeBefore: number;
   freeAfter: number;
+  /** Часть свободных, которая лежит во вкладах с отметкой «учитывать в свободных» */
+  freeInPots: number;
   fundsAfter: number;
   potsAfter: number;
   potsInvested: number;
@@ -199,6 +201,8 @@ export interface Pot {
   payoutFirst?: string | null;
   /** Куда по умолчанию идут проценты: прибавляются к вкладу или выплачиваются в свободные */
   interestTo?: 'pot' | 'free';
+  /** Вклад в основной валюте, где лежат свободные деньги: вложения свободные не меняют, остаток входит в них */
+  inFree?: boolean;
   interest?: { due: { from: string; to: string; last: string; amount: number } | null; remind: boolean; next: string | null; expected: number | null };
 }
 export interface AssetValue {

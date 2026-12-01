@@ -136,6 +136,8 @@ input.amount { font-size: 26px; font-weight: 600; }
 .fund-top b, .entry-main b { white-space: nowrap; }
 .pot-headline strong { font-size: 28px; line-height: 1.15; overflow-wrap: anywhere; }
 .pot-headline span { color: var(--muted); font-size: 15px; }
+/* Метка «в свободных» рядом с суммой в шапке вклада */
+.pot-headline .pot-mark { color: var(--accent-text); font-size: 12px; }
 .tile.hero, .tile.full { grid-column: 1 / -1; }
 .tile.hero strong { font-size: 30px; }
 
@@ -198,6 +200,8 @@ input.check { width: 20px; height: 20px; padding: 0; margin: 0; accent-color: va
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 5px 10px; border-radius: 14px; font-size: 13px; color: var(--link); background: color-mix(in srgb, var(--muted) 14%, transparent); overflow-wrap: anywhere; }
 .chip.selected { background: var(--accent); color: var(--accent-text); }
+/* Метка вклада, деньги которого входят в свободные */
+.pot-mark { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 500; vertical-align: middle; color: var(--accent-text); background: var(--accent); }
 .entry-tags { color: var(--link); overflow-wrap: anywhere; }
 
 .tag-rank { display: flex; flex-direction: column; gap: 6px; }

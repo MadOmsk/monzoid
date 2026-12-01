@@ -1284,9 +1284,9 @@ export function buildApp(options: AppOptions) {
     const { ledgerId } = access(req);
     const today = new Date().toISOString().slice(0, 10);
     const deposits = new Map(
-      all<{ id: number; rate: number | null; payout: string | null; rateFrom: string | null; payoutFirst: string | null; interestTo: string }>(
+      all<{ id: number; rate: number | null; payout: string | null; rateFrom: string | null; payoutFirst: string | null; interestTo: string; inFree: number }>(
         db,
-        `SELECT id, rate, payout, rate_from rateFrom, payout_first payoutFirst, interest_to interestTo FROM pots WHERE ledger_id = ? AND kind = 'cash'`,
+        `SELECT id, rate, payout, rate_from rateFrom, payout_first payoutFirst, interest_to interestTo, in_free inFree FROM pots WHERE ledger_id = ? AND kind = 'cash'`,
         ledgerId,
       ).map((p) => [p.id, p]),
     );
@@ -1295,7 +1295,9 @@ export function buildApp(options: AppOptions) {
     const worth = (p: { value: number | null; balance: number }) => p.value ?? p.balance;
     return valuePots(db, ledgerId).sort((a, b) => worth(b) - worth(a) || a.id - b.id).map((p) => {
       const d = deposits.get(p.id);
-      return d?.rate ? { ...p, rate: d.rate, payout: d.payout, rateFrom: d.rateFrom, payoutFirst: d.payoutFirst, interestTo: d.interestTo, interest: nextInterest(db, p.id, today) } : p;
+      if (!d) return p;
+      const inFree = !!d.inFree;
+      return d.rate ? { ...p, inFree, rate: d.rate, payout: d.payout, rateFrom: d.rateFrom, payoutFirst: d.payoutFirst, interestTo: d.interestTo, interest: nextInterest(db, p.id, today) } : { ...p, inFree };
     });
   });
 
@@ -1732,9 +1734,23 @@ export function buildApp(options: AppOptions) {
         openingBalance: Money.optional(),
         openingUnits: z.number().finite().optional(),
         ...DepositFields,
+        inFree: z.boolean().optional(),
         recalc: z.boolean().default(false),
       })
       .parse(req.body);
+    // Учитывать в свободных: меняет свободные и вклады во всех месяцах, где у вклада было что-то,
+    // поэтому с самого раннего такого месяца нужно согласие на пересчёт, если он закрыт
+    if (body.inFree !== undefined) {
+      if (pot.kind !== 'cash') throw new DomainError('Учитывать в свободных можно только вклад в основной валюте.');
+      const current = get<{ in_free: number; opening_balance: number }>(db, 'SELECT in_free, opening_balance FROM pots WHERE id = ?', potId)!;
+      if (!!current.in_free !== body.inFree) {
+        const startYm = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId)!.start_ym;
+        const first = get<{ date: string | null }>(db, 'SELECT MIN(date) date FROM pot_moves WHERE pot_id = ? AND inactive_at IS NULL', potId)?.date ?? null;
+        const since = current.opening_balance !== 0 || (first !== null && first < `${startYm}-01`) ? `${startYm}-01` : first;
+        if (since) assertWritable(db, ledgerId, since, body.recalc);
+        run(db, 'UPDATE pots SET in_free = ? WHERE id = ?', body.inFree ? 1 : 0, potId);
+      }
+    }
     if (body.rate !== undefined || body.payout !== undefined || body.rateFrom !== undefined || body.payoutFirst !== undefined || body.interestTo !== undefined) {
       if (pot.kind !== 'cash') throw new DomainError('Ставка бывает только у вклада в основной валюте.');
       saveDeposit(db, potId, { rate: body.rate, payout: body.payout as Payout | undefined, rateFrom: body.rateFrom, payoutFirst: body.payoutFirst, interestTo: body.interestTo as InterestTo | undefined });

@@ -54,6 +54,8 @@ export interface MonthReport {
   assetCosts: number;
   freeBefore: number;
   freeAfter: number;
+  /** Сколько свободных лежит во вкладах с отметкой «учитывать в свободных» на конец месяца */
+  freeInPots: number;
   fundsAfter: number;
   /** Стоимость вкладов по курсам и котировкам на конец месяца, без активов */
   potsAfter: number;
@@ -144,7 +146,7 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
   const moves = all<{ ym: string; total: number }>(
     db,
     `SELECT substr(m.date, 1, 7) ym, SUM(m.amount) total FROM pot_moves m JOIN pots p ON p.id = m.pot_id
-     WHERE p.ledger_id = ? AND p.kind != 'asset' AND m.inactive_at IS NULL GROUP BY ym`,
+     WHERE p.ledger_id = ? AND p.kind != 'asset' AND p.in_free = 0 AND m.inactive_at IS NULL GROUP BY ym`,
     ledgerId,
   );
   const assetMoves = all<{ ym: string; total: number }>(
@@ -153,7 +155,9 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
      WHERE p.ledger_id = ? AND p.kind = 'asset' AND m.inactive_at IS NULL GROUP BY ym`,
     ledgerId,
   );
-  const potRows = all<{ id: number; kind: string; opening_balance: number; opening_units: number }>(db, 'SELECT id, kind, opening_balance, opening_units FROM pots WHERE ledger_id = ?', ledgerId);
+  const potRows = all<{ id: number; kind: string; opening_balance: number; opening_units: number; in_free: number }>(db, 'SELECT id, kind, opening_balance, opening_units, in_free FROM pots WHERE ledger_id = ?', ledgerId);
+  // Вклады, где лежат свободные деньги: их остаток часть свободных, во вклады и в «Всего» отдельно не входит
+  const inFreeIds = new Set(potRows.filter((p) => p.in_free).map((p) => p.id));
   const assetIds = new Set(potRows.filter((p) => p.kind === 'asset').map((p) => p.id));
   const currencyIds = new Set(potRows.filter((p) => p.kind === 'currency').map((p) => p.id));
   const stockIds = new Set(potRows.filter((p) => p.kind === 'stock').map((p) => p.id));
@@ -206,8 +210,8 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
   const balances = new Map(funds.map((f) => [f.id, f.opening_balance]));
   // Конверты пополняются только закрытием месяца. Перенос остатка двигает деньги между ними сразу
   const envelopes = new Map(balances);
-  // Стартовые свободные задаются корректировкой первого месяца
-  let free = 0;
+  // Стартовые свободные задаются корректировкой первого месяца; к ним то, что уже лежало во вкладах со свободными
+  let free = [...inFreeIds].reduce((sum, id) => sum + potHoldings.get(id)!.invested, 0);
   const reports: MonthReport[] = [];
 
   for (let ym = ledger.start_ym; ym <= toYm; ym = nextYm(ym)) {
@@ -258,7 +262,12 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
     let assetsInvested = 0;
     let assets = 0;
     const monthEnd = `${ym}-31`;
+    let freeInPots = 0;
     for (const [id, holding] of potHoldings) {
+      if (inFreeIds.has(id)) {
+        freeInPots += holding.invested;
+        continue;
+      }
       if (assetIds.has(id)) {
         assetsInvested += holding.invested;
         assets += assetValue(holding, valuations.filter((v) => v.potId === id && v.date <= monthEnd).at(-1)?.value);
@@ -290,6 +299,7 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
       assetCosts,
       freeBefore,
       freeAfter: free,
+      freeInPots,
       fundsAfter,
       potsAfter: pots,
       potsInvested,

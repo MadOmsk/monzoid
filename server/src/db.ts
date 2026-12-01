@@ -481,6 +481,10 @@ export function openDb(path: string): Db {
     db.exec("ALTER TABLE pots ADD COLUMN interest_to TEXT NOT NULL DEFAULT 'pot'");
     db.exec('ALTER TABLE entries ADD COLUMN interest_free INTEGER NOT NULL DEFAULT 0');
   }
+  if (!all<{ name: string }>(db, 'PRAGMA table_info(pots)').some((c) => c.name === 'in_free')) {
+    // Вклад в основной валюте, где лежат свободные деньги: вложения и выводы свободные не меняют, остаток входит в них
+    db.exec('ALTER TABLE pots ADD COLUMN in_free INTEGER NOT NULL DEFAULT 0');
+  }
   const batchColumns = all<{ name: string }>(db, 'PRAGMA table_info(import_batches)');
   if (!batchColumns.some((c) => c.name === 'draft')) {
     // Черновик проверки выписки сохраняется при каждом изменении; sent_at отмечает отправку в учёт
