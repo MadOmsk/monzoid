@@ -375,6 +375,8 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
 function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base: string; pot: Pot; isAdmin: boolean; onChanged: () => Promise<void>; onBack: () => void; onOpenPot: (id: number) => void }) {
   // У вклада в основной валюте котировок нет, но сделки приходят тем же запросом
   const { data, error, reload } = useLoad<PotQuotes>(`${base}/pots/${pot.id}/quotes`);
+  // Все вклады: перевод из этого вклада в другой
+  const allPots = useLoad<Pot[]>(isAdmin && (pot.kind === 'cash' || pot.kind === 'currency') ? `${base}/pots` : null).data;
   const [period, setPeriod] = useState<Period>('1y');
   const gain = pot.value !== null ? pot.value - pot.balance : 0;
 
@@ -464,6 +466,9 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
           {isAdmin && (pot.kind === 'stock' && pot.ticker
             ? <StockTrade base={base} pots={[pot]} fixed={pot} onChanged={async () => { await Promise.all([reload(), onChanged()]); }} />
             : <PotMove base={base} pot={pot} onChanged={async () => { await Promise.all([reload(), onChanged()]); }} />)}
+          {isAdmin && allPots && (pot.kind === 'cash' || pot.kind === 'currency') && (
+            <PotTransfer base={base} pots={allPots} source={pot.id} onChanged={async () => { await Promise.all([reload(), onChanged()]); }} />
+          )}
           <h2>История</h2>
           <Deals base={base} pot={pot} moves={data.moves} unit={unit} isAdmin={isAdmin} onOpenPot={onOpenPot} onEdit={setDeal} />
         </>
@@ -752,11 +757,12 @@ function PotMove({ base, pot, inline, onChanged }: { base: string; pot: Pot; inl
   const asset = pot.kind === 'asset';
   const counted = pot.kind === 'currency';
   const owned = pot.units > 0;
-  // Деньги от продажи актива: во вклад в основной валюте (по умолчанию первый такой) или в свободные ('')
-  const cashPots = (useLoad<Pot[]>(asset ? `${base}/pots` : null).data ?? []).filter((p) => p.kind === 'cash');
+  // Деньги от продажи актива или валюты: во вклад в основной валюте или в свободные ('').
+  // У актива по умолчанию первый такой вклад, у валюты свободные средства, как раньше.
+  const cashPots = (useLoad<Pot[]>(asset || counted ? `${base}/pots` : null).data ?? []).filter((p) => p.kind === 'cash');
   const [dest, setDest] = useState<number | '' | null>(null);
-  const toPot = dest ?? cashPots[0]?.id ?? '';
-  const selling = asset && side === 'sell';
+  const toPot = dest ?? (asset ? cashPots[0]?.id ?? '' : '');
+  const selling = (asset || counted) && side === 'sell';
   const quote = useLoad<MarketPrice>(counted ? `${base}/market/price?date=${date}&currency=${pot.currency}` : null);
   const perUnit = quote.data ? quote.data.price * quote.data.rate : null;
   // Валюта: сумма, курс и количество, два из трёх задаются, третье считается
@@ -773,7 +779,10 @@ function PotMove({ base, pot, inline, onChanged }: { base: string; pot: Pot; inl
     const sign = side === 'buy' ? 1 : -1;
     try {
       const toPotId = selling && toPot ? toPot : null;
-      const res = await withRecalc((recalc) => api.post(`${base}/pots/${pot.id}/moves`, { date, amount: sign * value, units: sign * count, comment: '', toPotId, recalc }));
+      // Продажа валюты во вклад это перевод из валютного вклада: свободные средства не меняются
+      const res = await withRecalc((recalc) => counted && toPotId
+        ? api.post(`${base}/pots/transfer`, { fromPotId: pot.id, toPotId, date, amount: value, fromUnits: count, toUnits: 0, comment: '', recalc })
+        : api.post(`${base}/pots/${pot.id}/moves`, { date, amount: sign * value, units: sign * count, comment: '', toPotId, recalc }));
       if (res === null) return;
       setError(null);
       const where = toPotId ? `Деньги во вкладе «${cashPots.find((p) => p.id === toPotId)?.name}».` : side === 'buy' ? 'Деньги взяты из свободных средств.' : 'Деньги вернулись в свободные средства.';
@@ -792,15 +801,16 @@ function PotMove({ base, pot, inline, onChanged }: { base: string; pot: Pot; inl
         {error && <Banner kind="error">{error}</Banner>}
         {done && <Banner kind="ok">{done}</Banner>}
         {(!asset || owned) && <Segmented value={side} options={[['buy', words.buy], ['sell', words.sell]]} onChange={setSide} />}
-        {selling && <p className="muted small">Продажа отдаёт актив целиком.</p>}
+        {selling && asset && <p className="muted small">Продажа отдаёт актив целиком.</p>}
         {selling && cashPots.length > 0 && (
           <label className="field">
             <span>Куда деньги</span>
             <select value={toPot} onChange={(e) => setDest(e.target.value ? Number(e.target.value) : '')}>
+              {counted && <option value="">В свободные средства</option>}
               {cashPots.map((p) => <option key={p.id} value={p.id}>Во вклад «{p.name}»</option>)}
-              <option value="">В свободные средства</option>
+              {!counted && <option value="">В свободные средства</option>}
             </select>
-            <small className="muted">{toPot ? 'Расходы по активу с даты продажи (агентские, комиссии) будут забираться из этого вклада, свободные средства не изменятся.' : 'Деньги вернутся в свободные средства.'}</small>
+            <small className="muted">{counted ? (toPot ? 'Деньги придут в этот вклад, свободные средства не изменятся.' : 'Деньги вернутся в свободные средства.') : toPot ? 'Расходы по активу с даты продажи (агентские, комиссии) будут забираться из этого вклада, свободные средства не изменятся.' : 'Деньги вернутся в свободные средства.'}</small>
           </label>
         )}
         {counted && (
@@ -1267,9 +1277,10 @@ function StockTrade({ base, pots, fixed, inline, onChanged }: { base: string; po
  * Перевод между вкладами в основной валюте и валютой: вывод из одного и вложение в другой одной парой сделок.
  * Свободные средства не меняются. Количество валюты по умолчанию считается по курсу Нацбанка на дату.
  */
-function PotTransfer({ base, pots, onChanged }: { base: string; pots: Pot[]; onChanged: () => Promise<void> }) {
+function PotTransfer({ base, pots, source, onChanged }: { base: string; pots: Pot[]; source?: number; onChanged: () => Promise<void> }) {
   const movable = pots.filter((p) => p.kind === 'cash' || p.kind === 'currency');
-  const [from, setFrom] = useState<number | ''>(movable.find((p) => p.kind === 'cash')?.id ?? '');
+  // В карточке вклада источник выбран заранее: этот вклад
+  const [from, setFrom] = useState<number | ''>(source ?? movable.find((p) => p.kind === 'cash')?.id ?? '');
   const [to, setTo] = useState<number | ''>('');
   const [sum, setSum] = useState('');
   const [date, setDate] = useState(today());
@@ -1402,7 +1413,7 @@ function PotsManager({ base, tab, pots, baseCurrency, onChanged }: { base: strin
         <details className="section">
           <summary>{tab === 'currency' ? 'Купить или продать валюту' : tab === 'cash' ? 'Положить или забрать' : 'Купить или продать актив'}</summary>
           <div className="section-body">
-            <p className="muted small">Покупка забирает деньги из свободных средств, продажа возвращает их туда. В доходы и расходы сделка не попадает. То же можно сделать в карточке вклада.{tab === 'currency' && ' Купить на деньги из другого вклада, например от сделок, можно в «Перевести между вкладами».'}</p>
+            <p className="muted small">Покупка забирает деньги из свободных средств, продажа возвращает их туда{tab === 'currency' && ' или во вклад в основной валюте на выбор'}. В доходы и расходы сделка не попадает. То же можно сделать в карточке вклада.{tab === 'currency' && ' Купить на деньги из другого вклада, например от сделок, можно в «Перевести между вкладами».'}</p>
             <select aria-label="Вклад" value={pot} onChange={(e) => setPot(e.target.value ? Number(e.target.value) : '')}>
               <option value="">Выбери вклад</option>
               {pots.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
