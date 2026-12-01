@@ -579,7 +579,11 @@ tr.open-month th, tr.open-month td { opacity: .55; }
 .entry-list b.refunded { text-decoration: line-through; opacity: .7; }
 
 /* Колокольчик уведомлений вверху справа, рядом название базы */
-.top-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; margin: -6px 0 -4px; }
+/* Полоса закреплена сверху и не уезжает при прокрутке; закреплённый переключатель вкладок встаёт под неё */
+:root { --top-inset: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)); --bar-h: 40px; }
+.top-bar { position: fixed; z-index: 6; top: 0; left: 0; right: 0; height: calc(var(--bar-h) + var(--top-inset)); padding: var(--top-inset) max(12px, calc(50vw - 308px)) 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--bg); }
+.screen.with-bar { padding-top: calc(var(--bar-h) + var(--top-inset) + 4px); }
+.with-bar .sticky-head { top: calc(var(--bar-h) + var(--top-inset)); }
 .top-bar .ledger-name { flex: 1; padding-left: 36px; }
 .bell { position: relative; width: 36px; height: 32px; display: grid; place-items: center; color: var(--muted); }
 .bell-badge { position: absolute; top: 0; right: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }

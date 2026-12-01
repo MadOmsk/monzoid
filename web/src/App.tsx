@@ -230,7 +230,7 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
 
   return (
     <div className="app">
-      <div className="screen">
+      <div className="screen with-bar">
         <div className="top-bar">
           <span className="ledger-name">{tab === 'month' ? ledger.name : ''}</span>
           <Bell count={unseen} onClick={openNotices} />
