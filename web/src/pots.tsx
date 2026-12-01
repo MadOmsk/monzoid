@@ -393,7 +393,19 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
   useBack(!!deal, 3, () => setDeal(null));
   const dealsChanged = async () => { await Promise.all([reload(), onChanged()]); };
   const refresh = dealsChanged;
+  // Настройки вклада тоже отдельным экраном, все поля сразу
+  const [settings, setSettings] = useState(false);
+  useBack(settings, 3, () => setSettings(false));
   if (deal) return <DealEditor base={base} pot={pot} move={deal} unit={unit} onClose={() => setDeal(null)} onChanged={dealsChanged} />;
+  if (settings) {
+    return (
+      <>
+        <Header title="Настройки вклада" onBack={() => setSettings(false)} />
+        <PotSettings base={base} pot={pot} onChanged={async () => { await refresh(); setSettings(false); }} />
+        {data && !data.moves.length && pot.balance === 0 && pot.units === 0 && <DeletePot base={base} pot={pot} onDeleted={async () => { onBack(); await onChanged(); }} />}
+      </>
+    );
+  }
 
   return (
     <>
@@ -437,17 +449,14 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
         )}
       </div>
 
-      {pot.kind === 'cash' && <Deposit base={base} pot={pot} isAdmin={isAdmin} part="status" onChanged={refresh} />}
-      {(isAdmin || (pot.kind === 'cash' && (!!pot.rate || !!pot.inFree))) && (
-        // Настройки вклада одним свёрнутым разделом: депозит, свободные средства, название, начальный остаток
-        <Section title="Настройки вклада">
-          {pot.kind === 'cash' && <Deposit base={base} pot={pot} isAdmin={isAdmin} part="settings" onChanged={refresh} />}
-          {pot.kind === 'cash' && <InFree base={base} pot={pot} isAdmin={isAdmin} onChanged={refresh} />}
-          {isAdmin && <RenamePot base={base} pot={pot} onChanged={onChanged} />}
-          {isAdmin && <OpeningEditor base={base} pot={pot} onChanged={refresh} />}
-          {isAdmin && data && !data.moves.length && pot.balance === 0 && pot.units === 0 && <DeletePot base={base} pot={pot} onDeleted={async () => { onBack(); await onChanged(); }} />}
-        </Section>
+      {pot.kind === 'cash' && <Deposit base={base} pot={pot} isAdmin={isAdmin} onChanged={refresh} />}
+      {isAdmin && (
+        <button type="button" className="section-link" onClick={() => setSettings(true)}>
+          <span>Настройки вклада</span>
+          <span className="muted" aria-hidden>›</span>
+        </button>
       )}
+      {!isAdmin && <PotSettingsSummary pot={pot} />}
 
       {pot.kind !== 'cash' && (
         <>
@@ -659,9 +668,7 @@ function decimalInput(value: number, digits: number): string {
  * Депозит: ставка, выплата и дата открытия, а когда период закончился, посчитанные проценты ждут подтверждения.
  * Сумму можно поправить по выписке банка; начисление пишется доходом и сразу ложится во вклад.
  */
-function Deposit({ base, pot, isAdmin, part, onChanged }: { base: string; pot: Pot; isAdmin: boolean; part: 'status' | 'settings'; onChanged: () => Promise<void> }) {
-  const [editing, setEditing] = useState(false);
-  const form = useDepositForm();
+function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; isAdmin: boolean; onChanged: () => Promise<void> }) {
   const [sum, setSum] = useState('');
   const [toFree, setToFree] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -673,7 +680,6 @@ function Deposit({ base, pot, isAdmin, part, onChanged }: { base: string; pot: P
     try {
       if ((await fn()) === null) return;
       setError(null);
-      setEditing(false);
       setSum('');
       setToFree(null);
       await onChanged();
@@ -681,11 +687,6 @@ function Deposit({ base, pot, isAdmin, part, onChanged }: { base: string; pot: P
       setError((e as Error).message);
     }
   }
-  const saveSettings = () => {
-    const body = form.body();
-    if (typeof body === 'string' || !body) return setError(body || 'Укажи ставку.');
-    return run(() => api.patch(`${base}/pots/${pot.id}`, body));
-  };
   const confirm = () => {
     const value = sum.trim() ? parseMoney(sum) : due!.amount;
     if (!value || value <= 0) return setError('Проверь сумму процентов.');
@@ -696,39 +697,6 @@ function Deposit({ base, pot, isAdmin, part, onChanged }: { base: string; pot: P
     return run(() => api.post(`${base}/pots/${pot.id}/interest`, { to: due!.to, skip: true }));
   };
 
-  if (editing) {
-    return (
-      <div className="stack">
-        {error && <Banner kind="error">{error}</Banner>}
-        {form.fields}
-        <div className="inline-form">
-          <Button small onClick={saveSettings}>Сохранить</Button>
-          {pot.rate && <Button small onClick={() => run(() => api.patch(`${base}/pots/${pot.id}`, { rate: null }))}>Не депозит</Button>}
-          <Button small onClick={() => setEditing(false)}>Отмена</Button>
-        </div>
-      </div>
-    );
-  }
-
-  const open = () => {
-    form.load(pot);
-    setError(null);
-    setEditing(true);
-  };
-  if (part === 'settings') {
-    if (!pot.rate) return isAdmin ? <button type="button" className="link" onClick={open}>Это депозит: указать ставку</button> : null;
-    return (
-      <div className="stack">
-        {error && <Banner kind="error">{error}</Banner>}
-        <p className="small">
-          Депозит {amount(pot.rate)}% годовых, начисление {PAYOUT_WORDS[pot.payout ?? 'month']}{pot.interestTo === 'free' ? ' в свободные' : ''}, открыт {shortDate(pot.rateFrom!)}
-          {pot.payout === 'end' && pot.payoutFirst && `, срок до ${shortDate(pot.payoutFirst)}`}
-          {pot.payout !== 'day' && pot.payout !== 'end' && !due && pot.interest?.next && `, следующая выплата ${shortDate(pot.interest.next)}`}.{' '}
-          {isAdmin && <button type="button" className="link" onClick={open}>Изменить</button>}
-        </p>
-      </div>
-    );
-  }
   if (!pot.rate) return null;
   const expected = !due && pot.payout !== 'day' && pot.interest?.next && pot.interest.expected !== null;
   if (!due && !expected && !error) return null;
@@ -765,36 +733,107 @@ function Deposit({ base, pot, isAdmin, part, onChanged }: { base: string; pot: P
 }
 
 /**
+ * Все настройки вклада одной формой: название, ставка депозита, учитывать в свободных и начальный остаток.
+ * Уходит один запрос и только то, что изменилось; для закрытых месяцев спросят согласие на пересчёт.
+ *
  * Учитывать в свободных: вклад, куда кладут свободные деньги ради процентов. Вложение и вывод свободные не меняют,
  * остаток вклада считается их частью, а во «Вклады» и отдельно во «Всего» не входит.
  */
-function InFree({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; isAdmin: boolean; onChanged: () => Promise<void> }) {
+function PotSettings({ base, pot, onChanged }: { base: string; pot: Pot; onChanged: () => Promise<void> }) {
+  const cash = pot.kind === 'cash';
+  const counted = pot.kind === 'currency' || pot.kind === 'stock';
+  const unitLabel = pot.kind === 'stock' ? 'шт.' : symbol(pot.currency);
+  // Пустая ставка: обычный вклад, не депозит
+  const deposit = useDepositForm(true);
+  const [name, setName] = useState(pot.name);
+  const [inFree, setInFree] = useState(!!pot.inFree);
+  const [balance, setBalance] = useState(toInput(pot.openingBalance));
+  const [count, setCount] = useState(pot.openingUnits ? String(pot.openingUnits).replace('.', ',') : '');
   const [error, setError] = useState<string | null>(null);
-  const on = !!pot.inFree;
-  if (!isAdmin) return on ? <p className="muted small">Деньги этого вклада входят в свободные средства.</p> : null;
-  async function toggle(value: boolean) {
+  const [done, setDone] = useState<string | null>(null);
+  // Экран настроек создаётся заново при каждом открытии, поэтому значения депозита берутся один раз
+  useEffect(() => { if (cash) deposit.load(pot); }, []);
+
+  async function save() {
+    const body: Record<string, unknown> = {};
+    if (!name.trim()) return setError('Укажи название.');
+    if (name.trim() !== pot.name) body.name = name.trim();
+    if (cash) {
+      const dep = deposit.body();
+      if (typeof dep === 'string') return setError(dep);
+      if (dep === null) {
+        if (pot.rate) body.rate = null;
+      } else if (dep.rate !== pot.rate || dep.payout !== (pot.payout ?? 'month') || dep.rateFrom !== pot.rateFrom || dep.payoutFirst !== (pot.payoutFirst ?? null) || dep.interestTo !== (pot.interestTo ?? 'pot')) {
+        Object.assign(body, dep);
+      }
+      if (inFree !== !!pot.inFree) body.inFree = inFree;
+    }
+    const opening = balance.trim() ? parseMoney(balance) : 0;
+    if (opening === null || opening < 0) return setError('Проверь начальный остаток.');
+    const units = counted && count.trim() ? parseUnits(count) : 0;
+    if (units === null || units < 0) return setError('Проверь начальное количество.');
+    if (opening !== pot.openingBalance) body.openingBalance = opening;
+    if (counted && units !== pot.openingUnits) body.openingUnits = units;
+    if (!Object.keys(body).length) {
+      setError(null);
+      return setDone('Изменений нет.');
+    }
     try {
-      const res = await withRecalc((recalc) => api.patch(`${base}/pots/${pot.id}`, { inFree: value, recalc }));
+      const res = await withRecalc((recalc) => api.patch(`${base}/pots/${pot.id}`, { ...body, recalc }));
       if (res === null) return;
       setError(null);
       await onChanged();
     } catch (e) {
+      setDone(null);
       setError((e as Error).message);
     }
   }
+
   return (
     <div className="stack">
       {error && <Banner kind="error">{error}</Banner>}
-      <label className="check-row">
-        <input type="checkbox" className="check" checked={on} onChange={(e) => toggle(e.target.checked)} />
-        <span>Учитывать в свободных средствах</span>
+      {done && <Banner kind="ok">{done}</Banner>}
+      <label className="field"><span>Название</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
+      {cash && deposit.fields}
+      {cash && (
+        <>
+          <label className="check-row">
+            <input type="checkbox" className="check" checked={inFree} onChange={(e) => setInFree(e.target.checked)} />
+            <span>Учитывать в свободных средствах</span>
+          </label>
+          <p className="muted small">
+            {inFree
+              ? 'Деньги этого вклада входят в свободные: вложение и снятие их не меняют, проценты их увеличивают. Перевод сюда из другого вклада, например от сделок, прибавляется к свободным.'
+              : 'Для депозита, куда кладут свободные деньги ради процентов: вложение не будет уменьшать свободные, а остаток вклада станет их частью.'}
+          </p>
+        </>
+      )}
+      <label className="field">
+        <span>Начальный остаток, {symbol()}</span>
+        <input inputMode="decimal" value={balance} onChange={(e) => setBalance(numberInput(e.target.value))} />
       </label>
-      <p className="muted small">
-        {on
-          ? 'Деньги этого вклада входят в свободные: вложение и снятие их не меняют, проценты их увеличивают. Перевод сюда из другого вклада, например от сделок, прибавляется к свободным.'
-          : 'Для депозита, куда кладут свободные деньги ради процентов: вложение не будет уменьшать свободные, а остаток вклада станет их частью.'}
-      </p>
+      {counted && <label className="field"><span>Было на старте, {unitLabel}</span><input inputMode="decimal" value={count} onChange={(e) => setCount(numberInput(e.target.value, { decimals: 8 }))} /></label>}
+      <p className="muted small">Что было во вкладе на старте бюджета. Входит в итоги с первого месяца и не списывается со свободных средств, поэтому меняет «Всего» во всех месяцах.</p>
+      <div className="inline-form">
+        <Button small onClick={save}>Сохранить</Button>
+      </div>
     </div>
+  );
+}
+
+/** Настройки вклада для того, кто не может их менять. */
+function PotSettingsSummary({ pot }: { pot: Pot }) {
+  return (
+    <>
+      {pot.rate && (
+        <p className="small">
+          Депозит {amount(pot.rate)}% годовых, начисление {PAYOUT_WORDS[pot.payout ?? 'month']}{pot.interestTo === 'free' ? ' в свободные' : ''}, открыт {shortDate(pot.rateFrom!)}
+          {pot.payout === 'end' && pot.payoutFirst && `, срок до ${shortDate(pot.payoutFirst)}`}
+          {pot.payout !== 'day' && pot.payout !== 'end' && !pot.interest?.due && pot.interest?.next && `, следующая выплата ${shortDate(pot.interest.next)}`}.
+        </p>
+      )}
+      {pot.inFree && <p className="muted small">Деньги этого вклада входят в свободные средства.</p>}
+    </>
   );
 }
 

@@ -1738,13 +1738,18 @@ export function buildApp(options: AppOptions) {
         recalc: z.boolean().default(false),
       })
       .parse(req.body);
+    // Настройки приходят одной формой: сначала все проверки, потом записи, чтобы отказ (409 о пересчёте, занятое имя)
+    // не оставил половину изменений
+    const startYm = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId)!.start_ym;
+    if (body.name !== undefined && get(db, 'SELECT 1 x FROM pots WHERE ledger_id = ? AND name = ? AND id != ?', ledgerId, body.name, potId)) throw new DomainError('Вклад с таким названием уже есть.');
+    // Начальный остаток входит в итоги с первого месяца базы: если он закрыт, нужно согласие на пересчёт
+    if (body.openingBalance !== undefined || body.openingUnits !== undefined) assertWritable(db, ledgerId, `${startYm}-01`, body.recalc);
     // Учитывать в свободных: меняет свободные и вклады во всех месяцах, где у вклада было что-то,
     // поэтому с самого раннего такого месяца нужно согласие на пересчёт, если он закрыт
     if (body.inFree !== undefined) {
       if (pot.kind !== 'cash') throw new DomainError('Учитывать в свободных можно только вклад в основной валюте.');
       const current = get<{ in_free: number; opening_balance: number }>(db, 'SELECT in_free, opening_balance FROM pots WHERE id = ?', potId)!;
       if (!!current.in_free !== body.inFree) {
-        const startYm = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId)!.start_ym;
         const first = get<{ date: string | null }>(db, 'SELECT MIN(date) date FROM pot_moves WHERE pot_id = ? AND inactive_at IS NULL', potId)?.date ?? null;
         const since = current.opening_balance !== 0 || (first !== null && first < `${startYm}-01`) ? `${startYm}-01` : first;
         if (since) assertWritable(db, ledgerId, since, body.recalc);
@@ -1755,14 +1760,8 @@ export function buildApp(options: AppOptions) {
       if (pot.kind !== 'cash') throw new DomainError('Ставка бывает только у вклада в основной валюте.');
       saveDeposit(db, potId, { rate: body.rate, payout: body.payout as Payout | undefined, rateFrom: body.rateFrom, payoutFirst: body.payoutFirst, interestTo: body.interestTo as InterestTo | undefined });
     }
-    if (body.name !== undefined) {
-      if (get(db, 'SELECT 1 x FROM pots WHERE ledger_id = ? AND name = ? AND id != ?', ledgerId, body.name, potId)) throw new DomainError('Вклад с таким названием уже есть.');
-      run(db, 'UPDATE pots SET name = ? WHERE id = ?', body.name, potId);
-    }
-    // Начальный остаток входит в итоги с первого месяца базы: если он закрыт, нужно согласие на пересчёт
+    if (body.name !== undefined) run(db, 'UPDATE pots SET name = ? WHERE id = ?', body.name, potId);
     if (body.openingBalance !== undefined || body.openingUnits !== undefined) {
-      const startYm = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId)!.start_ym;
-      assertWritable(db, ledgerId, `${startYm}-01`, body.recalc);
       const current = get<{ opening_balance: number; opening_units: number }>(db, 'SELECT opening_balance, opening_units FROM pots WHERE id = ?', potId)!;
       const balance = body.openingBalance ?? current.opening_balance;
       if (balance < 0) throw new DomainError('Начальная сумма не может быть меньше нуля.');
