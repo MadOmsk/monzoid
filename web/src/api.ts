@@ -172,7 +172,7 @@ export interface Summary {
   debts: { userId: number; name: string; owed: number; settledUntil: string | null; /** С начислением в личный фонд: расчёты с ним регулярные */ credited: number }[];
   paceAlerts: PaceAlert[];
   /** Проценты по депозитам, которые пора подтвердить (только администратору) */
-  interestDue?: { potId: number; name: string; amount: number; from: string; to: string }[];
+  interestDue?: { potId: number; name: string; amount: number; from: string; to: string; last: string }[];
 }
 export interface Pot {
   id: number;
@@ -193,13 +193,13 @@ export interface Pot {
   day?: { gain: number; since: string } | null;
   /** Депозит: ставка в процентах годовых, период выплаты, дата открытия и ближайшие проценты (due ждёт подтверждения) */
   rate?: number;
-  payout?: 'day' | 'month' | 'quarter' | 'year';
+  payout?: 'day' | 'month' | 'quarter' | 'year' | 'end';
   rateFrom?: string;
   /** Первая выплата, если день выплат не совпадает с днём открытия */
   payoutFirst?: string | null;
   /** Куда по умолчанию идут проценты: прибавляются к вкладу или выплачиваются в свободные */
   interestTo?: 'pot' | 'free';
-  interest?: { due: { from: string; to: string; amount: number } | null; remind: boolean; next: string | null; expected: number | null };
+  interest?: { due: { from: string; to: string; last: string; amount: number } | null; remind: boolean; next: string | null; expected: number | null };
 }
 export interface AssetValue {
   id: number;

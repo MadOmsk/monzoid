@@ -545,8 +545,10 @@ export function leaveLedger(db: Db, ledgerId: number, userId: number): number {
 /**
  * Месяцы закрываются строго по порядку, иначе накопительные итоги перестанут совпадать.
  * Поэтому закрытие месяца закрывает и все незакрытые до него. Возвращает закрытые месяцы.
+ * Текущий и будущие месяцы закрыть нельзя: они ещё не кончились.
  */
-export function closeMonth(db: Db, ledgerId: number, ym: string): string[] {
+export function closeMonth(db: Db, ledgerId: number, ym: string, currentYm: string): string[] {
+  if (ym >= currentYm) throw new DomainError('Месяц ещё не кончился, закрыть его можно с 1 числа следующего.');
   const ledger = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId)!;
   const last = get<{ ym: string | null }>(db, 'SELECT MAX(ym) ym FROM closed_months WHERE ledger_id = ?', ledgerId)?.ym;
   const first = last ? nextYm(last) : ledger.start_ym;

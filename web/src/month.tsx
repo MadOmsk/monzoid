@@ -48,8 +48,8 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
   if (error) return <Banner kind="error">{error}</Banner>;
   if (!data) return <Spinner />;
   const { report, isAdmin, startYm, lastClosed, debts } = data;
-  // Закрыть можно любой открытый месяц: незакрытые до него закроются вместе с ним. Открыть любой закрытый: откроются и все после него
-  const canClose = isAdmin && !report.closed;
+  // Закрыть можно любой открытый прошедший месяц: незакрытые до него закроются вместе с ним. Открыть любой закрытый: откроются и все после него
+  const canClose = isAdmin && !report.closed && ym < currentYm;
   const canReopen = isAdmin && report.closed && !!lastClosed;
   // Итоги в плашках есть только у закрытого месяца: у открытого они ещё меняются
   const totals = report.closed ? report : null;
@@ -121,7 +121,7 @@ export function MonthScreen({ base, ledgerName, userId, ym, currentYm, onYm, onF
           <b>Начислить проценты по депозитам: {exactMoney(data.interestDue.reduce((s, d) => s + d.amount, 0))}</b>
           {data.interestDue.map((d) => (
             <button key={d.potId} type="button" className="link" style={{ textAlign: 'left' }} onClick={() => onPot(d.potId)}>
-              {d.name}: {exactMoney(d.amount)} за {dayMonth(d.from, true)} – {dayMonth(d.to, true)} ›
+              {d.name}: {exactMoney(d.amount)} за {dayMonth(d.from, true)} – {dayMonth(d.last, true)} ›
             </button>
           ))}
         </div>

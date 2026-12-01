@@ -789,7 +789,11 @@ describe('основная валюта и копилки', () => {
     const first = Math.round((k(1_000_000) * 12) / 100 / 365 * 31);
     // До выплаты видно, сколько придёт и когда
     expect(nextInterest(db, deposit, '2024-02-09')).toEqual({ due: null, remind: false, next: '2024-02-10', expected: first });
-    expect(nextInterest(db, deposit, '2024-02-15').due).toEqual({ from: '2024-01-10', to: '2024-02-10', amount: first });
+    // Выплата 10 февраля за дни с 10 января по 9 февраля
+    expect(nextInterest(db, deposit, '2024-02-15').due).toEqual({ from: '2024-01-10', to: '2024-02-10', last: '2024-02-09', amount: first });
+    // В день выплаты начислить уже можно, напоминание со следующего дня
+    expect(nextInterest(db, deposit, '2024-02-10')).toMatchObject({ due: { to: '2024-02-10' }, remind: false });
+    expect(nextInterest(db, deposit, '2024-02-11')).toMatchObject({ remind: true });
     expect((await pot()).interest.due).toMatchObject({ to: '2024-02-10', amount: first });
 
     // Подтверждение: доход с тегом «проценты», во вкладе вложение на ту же сумму, свободные не меняются
@@ -859,14 +863,17 @@ describe('основная валюта и копилки', () => {
     expect(names('2024-01-31')).toEqual([]);
     // 1 февраля: у ежедневного набежало за январь; у ежемесячного выплата только 20 февраля
     expect(names('2024-02-01')).toEqual(['Каждый день']);
+    // Ежемесячный: в день выплаты ещё нет, со следующего дня есть
+    expect(names('2024-02-20')).toEqual(['Каждый день']);
+    expect(names('2024-02-21')).toEqual(['Каждый день', 'Раз в месяц']);
+    await call('POST', `${base}/pots/${monthly}/interest`, { to: '2024-02-20' });
     expect(names('2024-02-25')).toEqual(['Каждый день']);
-    // Начислили в феврале: до марта ежедневного нет, ежемесячный ждёт 1 марта
+    // Начислили в феврале: до марта ежедневного нет; ежемесячный следующий раз после выплаты 20 марта
     // Доход 25 февраля пишется напрямую, как будто начислили в тот день
     db.prepare(`INSERT INTO entries (ledger_id, date, kind, amount, description, comment, pot_id, created_by) VALUES (?, '2024-02-25', 'income', ?, '', 'Проценты', ?, 1)`).run(ledgerId, k(1_000), daily);
     expect(names('2024-02-27')).toEqual([]);
-    expect(names('2024-03-01')).toEqual(['Каждый день', 'Раз в месяц']);
-    await call('POST', `${base}/pots/${monthly}/interest`, { to: '2024-02-20' });
     expect(names('2024-03-01')).toEqual(['Каждый день']);
+    expect(names('2024-03-21')).toEqual(['Каждый день', 'Раз в месяц']);
   });
 
   it('депозит со ставкой сразу при создании: первая выплата не в день открытия', async () => {
@@ -880,7 +887,7 @@ describe('основная валюта и копилки', () => {
     const id = created.body.id;
     expect((await call('GET', `${base}/pots`)).body.find((p: any) => p.id === id)).toMatchObject({ rate: 12, payout: 'month', payoutFirst: '2024-01-25' });
     // Первый период короче: с 10 по 25 января, дальше по 25-м числам
-    expect(nextInterest(db, id, '2024-01-30').due).toEqual({ from: '2024-01-10', to: '2024-01-25', amount: Math.round((k(1_000_000) * 12) / 100 / 365 * 15) });
+    expect(nextInterest(db, id, '2024-01-30').due).toEqual({ from: '2024-01-10', to: '2024-01-25', last: '2024-01-24', amount: Math.round((k(1_000_000) * 12) / 100 / 365 * 15) });
     expect(nextInterest(db, id, '2024-02-20')).toMatchObject({ due: { to: '2024-01-25' } });
     await call('POST', `${base}/pots/${id}/interest`, { to: '2024-01-25' });
     expect(nextInterest(db, id, '2024-02-20')).toMatchObject({ due: null, remind: false, next: '2024-02-25' });
@@ -889,23 +896,33 @@ describe('основная валюта и копилки', () => {
     const topped = (await call('POST', `${base}/pots`, { name: 'С пополнением', kind: 'cash', openingBalance: k(1_000_000), rate: 12, payout: 'month', rateFrom: '2024-01-10' })).body.id;
     await call('POST', `${base}/pots/${topped}/moves`, { date: '2024-01-20', amount: k(500_000), units: 0, comment: '' });
     await call('POST', `${base}/pots/${topped}/moves`, { date: '2024-02-01', amount: -k(200_000), units: 0, comment: '' });
-    // 11–20 янв: 1 000 000 (10 дней); 21 янв – 1 фев: 1 500 000 (12 дней); 2–10 фев: 1 300 000 (9 дней)
+    // Выплата 10 февраля за 10 янв – 9 фев: 10–20 янв 1 000 000 (11 дней); 21 янв – 1 фев 1 500 000 (12 дней); 2–9 фев 1 300 000 (8 дней)
     const perDay = (sum: number) => (sum * 12) / 100 / 365;
     expect(nextInterest(db, topped, '2024-02-10').due).toEqual({
       from: '2024-01-10',
       to: '2024-02-10',
-      amount: Math.round(perDay(k(1_000_000)) * 10 + perDay(k(1_500_000)) * 12 + perDay(k(1_300_000)) * 9),
+      last: '2024-02-09',
+      amount: Math.round(perDay(k(1_000_000)) * 11 + perDay(k(1_500_000)) * 12 + perDay(k(1_300_000)) * 8),
     });
     // Квартальное начисление: от первой выплаты каждые три месяца
     await call('PATCH', `${base}/pots/${id}`, { payout: 'quarter' });
     expect(nextInterest(db, id, '2024-02-20')).toMatchObject({ due: null, remind: false, next: '2024-04-25' });
+
+    // Срочный: одна выплата в конце срока за дни с открытия по день перед окончанием, потом ничего
+    expect((await call('POST', `${base}/pots`, { name: 'Плохой', kind: 'cash', rate: 12, payout: 'end', rateFrom: '2024-01-10' })).status).toBe(400);
+    const term = (await call('POST', `${base}/pots`, { name: 'Срочный', kind: 'cash', openingBalance: k(1_000_000), rate: 12, payout: 'end', rateFrom: '2024-01-10', payoutFirst: '2024-07-10' })).body.id;
+    const termSum = Math.round(perDay(k(1_000_000)) * 182);
+    expect(nextInterest(db, term, '2024-03-01')).toEqual({ due: null, remind: false, next: '2024-07-10', expected: termSum });
+    expect(nextInterest(db, term, '2024-07-11')).toEqual({ due: { from: '2024-01-10', to: '2024-07-10', last: '2024-07-09', amount: termSum }, remind: true, next: '2024-07-10', expected: null });
+    await call('POST', `${base}/pots/${term}/interest`, { to: '2024-07-10' });
+    expect(nextInterest(db, term, '2024-12-01')).toEqual({ due: null, remind: false, next: null, expected: null });
 
     // Каждый день: проценты и на вчерашние проценты, начислить можно по вчера, напоминание раз в месяц
     const daily = (await call('POST', `${base}/pots`, { name: 'Ежедневный', kind: 'cash', openingBalance: k(1_000_000), rate: 12, payout: 'day', rateFrom: '2024-01-10', payoutFirst: '2024-01-25' })).body.id;
     expect((await call('GET', `${base}/pots`)).body.find((p: any) => p.id === daily)).toMatchObject({ payout: 'day', payoutFirst: null });
     let total = 0;
     for (let i = 0; i < 4; i++) total += ((k(1_000_000) + total) * 12) / 100 / 365;
-    expect(nextInterest(db, daily, '2024-01-15')).toEqual({ due: { from: '2024-01-10', to: '2024-01-14', amount: Math.round(total) }, remind: false, next: '2024-01-16', expected: null });
+    expect(nextInterest(db, daily, '2024-01-15')).toEqual({ due: { from: '2024-01-10', to: '2024-01-14', last: '2024-01-14', amount: Math.round(total) }, remind: false, next: '2024-01-16', expected: null });
     expect(nextInterest(db, daily, '2024-02-10')).toMatchObject({ remind: true });
     expect(nextInterest(db, daily, '2024-01-10')).toEqual({ due: null, remind: false, next: '2024-01-11', expected: null });
     // День после открытия ещё не закончился: начислять нечего
@@ -1304,6 +1321,8 @@ describe('статистика', () => {
     const prev = shiftYmTest(ym, -1);
     const start = shiftYmTest(ym, -2);
     await call(1, 'PATCH', base, { startYm: start });
+    // Текущий месяц ещё не кончился
+    expect((await call(1, 'POST', `${base}/months/${ym}/close`)).status).toBe(400);
     expect((await call(1, 'POST', `${base}/months/${start}/close`)).status).toBe(200);
     const months = (await call(1, 'GET', `${base}/history`)).body.months.map((m: any) => [m.ym, m.closed]);
     expect(months).toEqual([[start, true], [prev, false]]);
@@ -2761,7 +2780,7 @@ describe('копия базы в Telegram', () => {
     };
     const mine = `/api/ledgers/${(await call(1, 'POST', '/api/ledgers', { name: 'Семья' })).body.id}`;
     const other = `/api/ledgers/${(await call(2, 'POST', '/api/ledgers', { name: 'Чужая' })).body.id}`;
-    expect((await call(2, 'POST', `${other}/adjustments`, { date: '2026-11-01', amount: 777, comment: 'секрет чужой базы' })).status).toBe(200);
+    expect((await call(2, 'POST', `${other}/adjustments`, { date: `${new Date().toISOString().slice(0, 7)}-01`, amount: 777, comment: 'секрет чужой базы' })).status).toBe(200);
 
     expect((await call(1, 'GET', `${mine}/backup`)).body).toMatchObject({ enabled: true, days: 7, lastSentAt: null, canSend: true });
     expect((await call(1, 'GET', `${other}/backup`)).status).toBe(403);

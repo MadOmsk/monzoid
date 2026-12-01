@@ -497,7 +497,7 @@ export function buildApp(options: AppOptions) {
 
   app.post(`${L}/months/:ym/close`, async (req) => {
     const { ledgerId } = access(req, true);
-    const months = tx(db, () => closeMonth(db, ledgerId, Ym.parse((req.params as any).ym)));
+    const months = tx(db, () => closeMonth(db, ledgerId, Ym.parse((req.params as any).ym), currentYm()));
     return { ok: true, months };
   });
 

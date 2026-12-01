@@ -11,7 +11,7 @@ const FOREIGN_CURRENCIES = ['USD', 'EUR', 'RUB', 'GBP', 'CNY', 'TRY', 'AED', 'KZ
 const KIND_TITLES: [Pot['kind'], string][] = [['currency', 'Валюта'], ['stock', 'Акции'], ['asset', 'Активы'], ['cash', 'Деньги в основной валюте']];
 
 type Payout = NonNullable<Pot['payout']>;
-const PAYOUT_WORDS: Record<Payout, string> = { day: 'каждый день', month: 'раз в месяц', quarter: 'раз в квартал', year: 'раз в год' };
+const PAYOUT_WORDS: Record<Payout, string> = { day: 'каждый день', month: 'раз в месяц', quarter: 'раз в квартал', year: 'раз в год', end: 'в конце срока' };
 
 /** Первая выплата: ближайшее после открытия число day; null, если оно совпадает с днём открытия (выплаты от него). */
 function firstPayout(from: string, day: number): string | null {
@@ -51,6 +51,7 @@ function useDepositForm(optional = false) {
     const value = parseUnits(rate);
     if (!value || value <= 0 || value > 100) return 'Укажи ставку, например 14,5.';
     if (payout === 'day') return { rate: value, payout, rateFrom: from, payoutFirst: null, interestTo };
+    if (payout === 'end' && !first) return 'Укажи дату окончания срока.';
     if (payout !== 'month') return { rate: value, payout, rateFrom: from, payoutFirst: first || null, interestTo };
     const n = day.trim() ? Number(day) : null;
     if (n !== null && (!Number.isInteger(n) || n < 1 || n > 31)) return 'День выплаты это число месяца от 1 до 31.';
@@ -73,6 +74,7 @@ function useDepositForm(optional = false) {
               <option value="month">Раз в месяц</option>
               <option value="quarter">Раз в квартал</option>
               <option value="year">Раз в год</option>
+              <option value="end">В конце срока</option>
             </select>
           </label>
           <label className="field">
@@ -95,8 +97,16 @@ function useDepositForm(optional = false) {
               <DateInput label="Дата первой выплаты" value={first} min={from} onChange={setFirst} />
             </div>
           )}
+          {payout === 'end' && (
+            <div className="field">
+              <span>Дата окончания срока: в этот день выплачиваются проценты</span>
+              <DateInput label="Дата окончания срока" value={first} min={from} onChange={setFirst} />
+            </div>
+          )}
           <p className="muted small">
-            {payout === 'day'
+            {payout === 'end'
+              ? 'Срочный депозит: проценты считаются каждый день с остатка и выплачиваются одной суммой в день окончания срока, за дни с открытия по день перед окончанием.'
+              : payout === 'day'
               ? 'Проценты считаются и прибавляются каждый день, поэтому каждый день идут и на вчерашние. Набежавшая сумма видна в карточке вклада, начислить её можно когда удобно, напоминание раз в месяц.'
               : 'Проценты считаются каждый день с остатка, а в день выплаты сумма за период прибавляется к вкладу и дальше тоже приносит проценты. Первый период может быть короче: от открытия до первой выплаты.'}
             {' '}Каждое начисление нужно подтвердить, сумму можно поправить по банку.
@@ -252,7 +262,7 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
       {data.length > 0 && shown.length === 0 && <p className="muted">Здесь пока ничего нет, первый можно завести ниже.</p>}
       {data.filter((p) => p.interest?.due && p.interest.remind).map((p) => (
         <button key={p.id} type="button" className="banner warn as-button" onClick={() => { setOpenId(p.id); window.scrollTo(0, 0); }}>
-          Проценты по вкладу «{p.name}» за {shortDate(p.interest!.due!.from)} – {shortDate(p.interest!.due!.to)} ждут подтверждения: {money(p.interest!.due!.amount)}
+          Проценты по вкладу «{p.name}» за {shortDate(p.interest!.due!.from)} – {shortDate(p.interest!.due!.last)} ждут подтверждения: {money(p.interest!.due!.amount)}
         </button>
       ))}
       {present.length > 1 && <div className="sticky-head"><Segmented<Tab> value={current} options={present} onChange={setTab} /></div>}
@@ -669,7 +679,7 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
     return run(() => withRecalc((recalc) => api.post(`${base}/pots/${pot.id}/interest`, { to: due!.to, amount: value, toFree: free, recalc })));
   };
   const skip = async () => {
-    if (!(await confirmAction(`Пропустить проценты за ${shortDate(due!.from)} – ${shortDate(due!.to)}? Следующий период посчитается от ${shortDate(due!.to)}.`))) return;
+    if (!(await confirmAction(`Пропустить проценты за ${shortDate(due!.from)} – ${shortDate(due!.last)}? Следующий период посчитается от ${shortDate(due!.to)}.`))) return;
     return run(() => api.post(`${base}/pots/${pot.id}/interest`, { to: due!.to, skip: true }));
   };
 
@@ -700,7 +710,7 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
       {due && (
         <div className={`banner ${pot.interest?.remind ? 'warn' : 'info'} stack`}>
           <span>
-            {pot.payout === 'day' ? `Набежало с ${shortDate(due.from)} по ${shortDate(due.to)} включительно` : `Проценты за ${shortDate(due.from)} – ${shortDate(due.to)}`} по ставке {amount(pot.rate)}%: <b>{money(due.amount)}</b>. Если в банке другая сумма, впиши её.
+            {pot.payout === 'day' ? `Набежало с ${shortDate(due.from)} по ${shortDate(due.to)} включительно` : `Проценты за ${shortDate(due.from)} – ${shortDate(due.last)}, выплата ${shortDate(due.to)}`} по ставке {amount(pot.rate)}%: <b>{money(due.amount)}</b>. Если в банке другая сумма, впиши её.
           </span>
           {isAdmin && (
             <>
@@ -724,7 +734,8 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
       )}
       <p className="muted small">
         Депозит {amount(pot.rate)}% годовых, начисление {PAYOUT_WORDS[pot.payout ?? 'month']}{pot.interestTo === 'free' ? ' в свободные' : ''}, открыт {shortDate(pot.rateFrom!)}
-        {pot.payout !== 'day' && !due && pot.interest?.next && `, следующая выплата ${shortDate(pot.interest.next)}`}.{' '}
+        {pot.payout === 'end' && pot.payoutFirst && `, срок до ${shortDate(pot.payoutFirst)}`}
+        {pot.payout !== 'day' && pot.payout !== 'end' && !due && pot.interest?.next && `, следующая выплата ${shortDate(pot.interest.next)}`}.{' '}
         {isAdmin && <button type="button" className="link" onClick={open}>Изменить</button>}
       </p>
     </div>
