@@ -563,7 +563,7 @@ function MembersView({ base }: { base: string }) {
   const [hidden, setHidden] = useHiddenSet(`monzoid:members-hidden:${base}`);
   if (error) return <Banner kind="error">{error}</Banner>;
   if (!data) return <Spinner />;
-  if (!data.members.length) return <p className="muted">В базе пока нет участников.</p>;
+  if (!data.members.length) return <p className="muted">В бюджете пока нет участников.</p>;
 
   const person = data.members.find((m) => m.userId === picked) ?? data.members[0];
   const own = data.months.filter((r) => r.userId === person.userId);
@@ -608,7 +608,7 @@ function MembersView({ base }: { base: string }) {
             <div className="tile"><span>{credited > 0 ? 'Траты за свой счёт' : 'Расходы за свой счёт'}</span><strong>{money(expenses - credited)}</strong></div>
             {credited > 0 && <div className="tile"><span>Начислено</span><strong>{money(credited)}</strong><small>по плану личного фонда</small></div>}
             <div className="tile"><span>Выплачено</span><strong>{money(paid)}</strong><small>в среднем {money(paid / rows.length)} в месяц</small></div>
-            <div className={`tile${credited > 0 ? '' : ' full'}`}><span>{owed < 0 ? 'Переплата' : 'Долг базы сейчас'}</span><strong className={owed > 0 ? 'negative' : undefined}>{money(Math.abs(owed))}</strong></div>
+            <div className={`tile${credited > 0 ? '' : ' full'}`}><span>{owed < 0 ? 'Переплата' : 'Долг бюджета сейчас'}</span><strong className={owed > 0 ? 'negative' : undefined}>{money(Math.abs(owed))}</strong></div>
           </>
         )}
         {person.fund && (
@@ -619,7 +619,7 @@ function MembersView({ base }: { base: string }) {
           </div>
         )}
       </div>
-      {!ownMoney && <p className="muted small">{person.name} платит с карт базы, поэтому база ничего не должна и выплат нет.</p>}
+      {!ownMoney && <p className="muted small">{person.name} платит с карт бюджета, поэтому бюджет ничего не должен и выплат нет.</p>}
       {!ownMoney && !person.fund && <p className="muted">Личного фонда не нашлось: назови фонд с именем человека, например «Личные: {person.name.replace(/^[^\p{L}]+/u, '')}».</p>}
       {rows.length > 1 && series.length > 0 && <LineChart rows={rows} series={series} hidden={hidden} onHidden={setHidden} label="Расходы, выплаты, долг и личный фонд по месяцам, те же данные в таблице ниже" />}
       {rows.length > 0 && (

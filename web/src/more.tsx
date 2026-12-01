@@ -30,25 +30,25 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
   if (page === 'settings') return <SettingsScreen base={base} ledger={ledger} onChanged={onChanged} onBack={close} />;
   if (page === 'appearance') return <AppearanceScreen me={me} onChanged={onChanged} onBack={close} />;
   if (page === 'mine') return <SubPage title="Уведомления" onBack={close}><MyNotifications me={me} onChanged={onChanged} /></SubPage>;
-  if (page === 'me') return <SubPage title="Я в этой базе" onBack={close}><MeInLedger base={base} ledgerName={ledger.name} me={me} onChanged={onChanged} /></SubPage>;
+  if (page === 'me') return <SubPage title="Я в этом бюджете" onBack={close}><MeInLedger base={base} ledgerName={ledger.name} me={me} onChanged={onChanged} /></SubPage>;
   if (page === 'members') return <SubPage title="Участники" onBack={close}><Members base={base} onManage={setManaging} /></SubPage>;
   if (page === 'funds') return <SubPage title="Фонды" onBack={close}><Funds base={base} onChanged={onChanged} /></SubPage>;
   if (page === 'imports') return <SubPage title="Отправленные выписки" onBack={close}><SentImports base={base} onChanged={onChanged} /></SubPage>;
   if (page === 'tags') return <SubPage title="Теги" onBack={close}><TagsManager base={base} /></SubPage>;
   if (page === 'invite') return <SubPage title="Пригласить в сервис" onBack={close}><ServiceInvite /></SubPage>;
-  if (page === 'backup') return <SubPage title="Копии базы" onBack={close}><BackupSettings base={base} /></SubPage>;
+  if (page === 'backup') return <SubPage title="Копии бюджета" onBack={close}><BackupSettings base={base} /></SubPage>;
   if (page === 'ledgers') {
     return (
-      <SubPage title="Мои базы" onBack={close}>
+      <SubPage title="Мои бюджеты" onBack={close}>
         <ul className="simple-list">
           {me.ledgers.map((l) => (
             <li key={l.id}>
-              <span className={l.locked ? 'muted' : undefined}>{l.name}{l.locked && <small> · заблокирована</small>}{l.id === ledger.id && <small className="muted"> · открыта</small>}</span>
+              <span className={l.locked ? 'muted' : undefined}>{l.name}{l.locked && <small> · заблокирован</small>}{l.id === ledger.id && <small className="muted"> · открыта</small>}</span>
               {l.id !== ledger.id && <Button small onClick={() => onSwitch(l.id)}>Открыть</Button>}
             </li>
           ))}
         </ul>
-        <Button onClick={() => setCreating(true)}>Создать новую базу</Button>
+        <Button onClick={() => setCreating(true)}>Создать новый бюджет</Button>
       </SubPage>
     );
   }
@@ -63,15 +63,15 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
     return (
       <>
         <h1>{ledger.name}</h1>
-        {link('me', 'Я в этой базе')}
+        {link('me', 'Я в этом бюджете')}
         {isAdmin && link('members', 'Участники')}
         {isAdmin && link('funds', 'Фонды')}
         {isAdmin && link('tags', 'Теги')}
         {isAdmin && link('adjustments', 'Корректировки и переносы')}
         {link('imports', 'Отправленные выписки')}
         {isAdmin && link('changes', 'История изменений')}
-        {isAdmin && link('backup', 'Копии базы в Telegram')}
-        {isAdmin && link('settings', 'Настройки базы', ledger.locked ? 'заблокирована' : undefined)}
+        {isAdmin && link('backup', 'Копии бюджета в Telegram')}
+        {isAdmin && link('settings', 'Настройки бюджета', ledger.locked ? 'заблокирован' : undefined)}
       </>
     );
   }
@@ -80,7 +80,7 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
       <h1>Ещё</h1>
       {link('mine', 'Уведомления', me.user.notify ? 'включены' : 'выключены')}
       {link('appearance', 'Оформление')}
-      {link('ledgers', 'Мои базы', ledger.name)}
+      {link('ledgers', 'Мои бюджеты', ledger.name)}
       {me.isOwner && link('invite', 'Пригласить в сервис')}
     </>
   );
@@ -106,7 +106,7 @@ function MyNotifications({ me, onChanged }: { me: Me; onChanged: () => Promise<v
         <input type="checkbox" checked={me.user.notify} onChange={(e) => setNotify(e.target.checked)} />
         <span>
           <b>Уведомления от бота</b>
-          <div className="muted small">Выплаты тебе приходят сразу. Операции, которые за тебя внёс администратор (а администратору: которые внесли участники), приходят одним сообщением через 10 минут после последней. Бота нужно хоть раз запустить в Telegram. Это для всех баз.</div>
+          <div className="muted small">Выплаты тебе приходят сразу. Операции, которые за тебя внёс администратор (а администратору: которые внесли участники), приходят одним сообщением через 10 минут после последней. Бота нужно хоть раз запустить в Telegram. Это для всех бюджетов.</div>
         </span>
       </label>
       {me.user.notify && telegram?.requestWriteAccess && <Button small onClick={askAccess}>Разрешить боту писать мне</Button>}
@@ -141,8 +141,8 @@ function MeInLedger({ base, ledgerName, me, onChanged }: { base: string; ledgerN
           <label className="check-row">
             <input type="checkbox" checked={!!self.notify} onChange={(e) => { const notify = e.target.checked; void run(() => api.patch(`${base}/members/${self.userId}`, { notify })); }} />
             <span>
-              <b>Уведомления по этой базе</b>
-              <div className="muted small">{me.user.notify ? 'Операции, выплаты и напоминания о платежах из этой базы. Остальные базы не меняются.' : 'Сейчас уведомления выключены для всех баз: Ещё → Уведомления.'}</div>
+              <b>Уведомления по этому бюджету</b>
+              <div className="muted small">{me.user.notify ? 'Операции, выплаты и напоминания о платежах из этого бюджета. Остальные бюджеты не меняются.' : 'Сейчас уведомления выключены для всех бюджетов: Ещё → Уведомления.'}</div>
             </span>
           </label>
           <div className="section-body plain">
@@ -151,16 +151,16 @@ function MeInLedger({ base, ledgerName, me, onChanged }: { base: string; ledgerN
               try {
                 const preview = await api.get<{ owed: number; heir: { name: string } | null; blocked: string | null }>(`${base}/leave`);
                 if (preview.blocked) return setError(preview.blocked);
-                const debt = preview.owed > 0 ? `Расчёты не закрыты: база должна тебе ${money(preview.owed)}. ` : preview.owed < 0 ? `Расчёты не закрыты: у тебя переплата ${money(-preview.owed)}. ` : '';
+                const debt = preview.owed > 0 ? `Расчёты не закрыты: бюджет должен тебе ${money(preview.owed)}. ` : preview.owed < 0 ? `Расчёты не закрыты: у тебя переплата ${money(-preview.owed)}. ` : '';
                 const heir = preview.heir ? `Администратором станет ${preview.heir.name}. ` : '';
-                const text = `Выйти из базы «${ledgerName}»? ${debt}${heir}Твой профиль со всей историей останется в базе без аккаунта, администратор сможет вести его вручную. Если снова войдёшь по приглашению, вернёшься в этот же профиль.`;
+                const text = `Выйти из бюджета «${ledgerName}»? ${debt}${heir}Твой профиль со всей историей останется в бюджете без аккаунта, администратор сможет вести его вручную. Если снова войдёшь по приглашению, вернёшься в этот же профиль.`;
                 if (!(await confirmAction(text))) return;
                 await api.post(`${base}/leave`);
                 await onChanged();
               } catch (e) {
                 setError((e as Error).message);
               }
-            }}>Выйти из базы</Button>
+            }}>Выйти из бюджета</Button>
           </div>
         </>
       )}
@@ -217,15 +217,15 @@ function ServiceInvite() {
     await run(async () => {
       const res = await api.post<Invite>('/service-invites');
       setInvite(res);
-      shareInvite(res, 'Приглашение в Monzoid: создай свою базу');
+      shareInvite(res, 'Приглашение в Monzoid: создай свой бюджет');
     });
   }
 
   return (
     <>
       {error && <Banner kind="error">{error}</Banner>}
-      <p className="muted small">Человек сможет создать свою отдельную базу. Твои базы он не увидит. Ссылка одноразовая: её может принять один человек.</p>
-      <Button onClick={create}>Пригласить создать свою базу</Button>
+      <p className="muted small">Человек сможет создать свой отдельный бюджет. Твои бюджеты он не увидит. Ссылка одноразовая: её может принять один человек.</p>
+      <Button onClick={create}>Пригласить создать свой бюджет</Button>
       {invite && <Banner>Ссылка действует 7 дней: <code>{invite.link ?? invite.token}</code></Banner>}
     </>
   );
@@ -248,7 +248,7 @@ function BackupSettings({ base }: { base: string }) {
     <>
       {error && <Banner kind="error">{error}</Banner>}
       {sent && <Banner kind="ok">{sent}</Banner>}
-      <p className="muted small">Бот присылает администраторам этой базы файл с её учётом в сжатом виде. Других баз в нём нет. Это запасная копия на случай, если сервер пропадёт. Храни её у себя и не пересылай.</p>
+      <p className="muted small">Бот присылает администраторам этого бюджета файл с его учётом в сжатом виде. Других бюджетов в нём нет. Это запасная копия на случай, если сервер пропадёт. Храни её у себя и не пересылай.</p>
       <label className="check-row">
         <input type="checkbox" checked={data.enabled} onChange={(e) => { const enabled = e.target.checked; void run(() => api.patch(`${base}/backup`, { enabled })); }} />
         <span><b>Присылать копию по расписанию</b></span>
@@ -323,7 +323,7 @@ function MemberScreen({ base, userId, onChanged, onBack }: { base: string; userI
 
   if (!data) return <Spinner />;
   const member = data.find((m) => m.userId === userId);
-  if (!member) return <><Header title="Участник" onBack={onBack} /><p className="muted">Этого участника уже нет в базе.</p></>;
+  if (!member) return <><Header title="Участник" onBack={onBack} /><p className="muted">Этого участника уже нет в бюджете.</p></>;
   const others = data.filter((m) => m.userId > 0);
 
   async function linkByInvite() {
@@ -368,7 +368,7 @@ function MemberScreen({ base, userId, onChanged, onBack }: { base: string; userI
   }
 
   async function remove() {
-    if (!(await confirmAction(`Убрать ${member!.name} из базы?`))) return;
+    if (!(await confirmAction(`Убрать ${member!.name} из бюджета?`))) return;
     if (await run(() => api.del(`${base}/members/${userId}`))) onBack();
   }
 
@@ -380,7 +380,7 @@ function MemberScreen({ base, userId, onChanged, onBack }: { base: string; userI
         <div><dt>Статус</dt><dd>{userId < 0 ? 'без аккаунта' : member.role === 'admin' ? 'админ' : 'участник'}</dd></div>
         <div><dt>Аккаунт</dt><dd>{member.account ?? 'нет'}</dd></div>
       </dl>
-      <Field label="Имя в базе">
+      <Field label="Имя в бюджете">
         <input defaultValue={member.name} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== member.name) { const name = e.target.value; void run(async () => { await api.patch(`${base}/members/${userId}`, { name }); await onChanged(); }); } }} />
       </Field>
       <Field label="Эмодзи" hint="Показывается перед именем, его же получает личный фонд участника.">
@@ -396,7 +396,7 @@ function MemberScreen({ base, userId, onChanged, onBack }: { base: string; userI
         <input type="checkbox" checked={credited} disabled={!personal} onChange={(e) => void setCredit(e.target.checked)} />
         <span>
           <b>Начисление</b>
-          <div className="muted small">{personal ? 'Каждый месяц сумма плана личного фонда сама попадает в долг базы перед участником, остаток фонда не копится. Начисления идут с текущего месяца.' : 'Сначала выбери личный фонд.'}</div>
+          <div className="muted small">{personal ? 'Каждый месяц сумма плана личного фонда сама попадает в долг бюджета перед участником, остаток фонда не копится. Начисления идут с текущего месяца.' : 'Сначала выбери личный фонд.'}</div>
         </span>
       </label>
       <label className="check-row">
@@ -417,7 +417,7 @@ function MemberScreen({ base, userId, onChanged, onBack }: { base: string; userI
           </select>
         </>
       )}
-      {member.role !== 'admin' && <Button danger onClick={remove}>Убрать из базы</Button>}
+      {member.role !== 'admin' && <Button danger onClick={remove}>Убрать из бюджета</Button>}
     </>
   );
 }
@@ -441,7 +441,7 @@ function Funds({ base, onChanged }: { base: string; onChanged: () => Promise<voi
     <>
       {error && <Banner kind="error">{error}</Banner>}
       {notice && <Banner kind="ok">{notice}</Banner>}
-      <p className="muted small">Первая колонка: эмодзи фонда, его можно заменить или стереть. Колонка с суммой: сколько было накоплено в фонде на начало учёта в базе. Галочка: предупреждать, если фонд тратится быстрее нормы. Для разовых платежей, например садика, её лучше снять.</p>
+      <p className="muted small">Первая колонка: эмодзи фонда, его можно заменить или стереть. Колонка с суммой: сколько было накоплено в фонде на начало учёта в бюджете. Галочка: предупреждать, если фонд тратится быстрее нормы. Для разовых платежей, например садика, её лучше снять.</p>
       <ul className="plan-list funds-list">
         {data?.map((f) => (
           <li key={f.id} className={f.archived ? 'archived' : ''}>

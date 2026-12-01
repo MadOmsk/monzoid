@@ -74,7 +74,7 @@ export function ArchiveFund({ base, fund, funds, onDone, onBack }: { base: strin
     return (
       <>
         <h2>В архив: {fundLabel(fund.name)}</h2>
-        <Banner kind="warn">Это личный фонд участника. Сначала сними его в карточке участника: «База → Участники».</Banner>
+        <Banner kind="warn">Это личный фонд участника. Сначала сними его в карточке участника: «Бюджет → Участники».</Banner>
         <Button onClick={onBack}>Назад</Button>
       </>
     );

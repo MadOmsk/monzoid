@@ -80,7 +80,7 @@ export function backupRecipients(db: Db, ledgerId: number): number[] {
 
 /** Копия базы получателям; отметка времени ставится, если ушла хотя бы одному */
 export async function sendBackup(db: Db, send: DocumentSender, ledgerId: number, recipients: number[], now = new Date()): Promise<number> {
-  if (!recipients.length) throw new Error('В базе нет администраторов с аккаунтом Telegram.');
+  if (!recipients.length) throw new Error('В бюджете нет администраторов с аккаунтом Telegram.');
   const { name } = get<{ name: string }>(db, 'SELECT name FROM ledgers WHERE id = ?', ledgerId)!;
   const file = ledgerCopy(db, ledgerId);
   const day = now.toISOString().slice(0, 10);
@@ -89,7 +89,7 @@ export async function sendBackup(db: Db, send: DocumentSender, ledgerId: number,
   const errors: string[] = [];
   for (const chatId of recipients) {
     try {
-      await send(chatId, file, `monzoid-${slug}-${day}.db.gz`, `Monzoid: копия базы «${name}» на ${day}. Храни у себя и не пересылай: в ней весь учёт этой базы.`);
+      await send(chatId, file, `monzoid-${slug}-${day}.db.gz`, `Monzoid: копия бюджета «${name}» на ${day}. Храни у себя и не пересылай: в ней весь учёт этого бюджета.`);
       sent++;
     } catch (e) {
       errors.push((e as Error).message);
@@ -119,9 +119,9 @@ export function startBackupSender(db: Db, send: DocumentSender): void {
     for (const ledgerId of dueLedgers(db)) {
       try {
         const sent = await sendBackup(db, send, ledgerId, backupRecipients(db, ledgerId));
-        console.log(`Копия базы ${ledgerId} отправлена в Telegram: ${sent}`);
+        console.log(`Копия бюджета ${ledgerId} отправлена в Telegram: ${sent}`);
       } catch (e) {
-        console.error(`Копия базы ${ledgerId} не отправлена:`, (e as Error).message);
+        console.error(`Копия бюджета ${ledgerId} не отправлена:`, (e as Error).message);
       }
     }
   };

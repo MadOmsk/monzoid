@@ -11,10 +11,11 @@ import { ImportScreen } from './imports';
 import { MonthScreen, PlanScreen } from './month';
 import { MoreScreen } from './more';
 import { PotsScreen } from './pots';
+import { Bell, markSeen, NoticesScreen, readSeen, type Notice } from './notices';
 import { activeTheme, applyTheme, onSystemThemeChange } from './themes';
 
 type Tab = 'month' | 'entries' | 'history' | 'pots' | 'base' | 'more';
-type Overlay = { type: 'add'; reminder?: Reminder } | { type: 'reminder'; reminder?: Reminder } | { type: 'edit'; entry: any } | { type: 'import'; batchId?: number } | { type: 'plan' } | { type: 'settle' } | null;
+type Overlay = { type: 'add'; reminder?: Reminder } | { type: 'reminder'; reminder?: Reminder } | { type: 'edit'; entry: any } | { type: 'import'; batchId?: number } | { type: 'plan' } | { type: 'settle' } | { type: 'notices' } | null;
 
 const LEDGER_KEY = 'monzoid.ledger';
 
@@ -76,7 +77,7 @@ export function App() {
       <div className="screen">
         <h1>Нужно приглашение</h1>
         {inviteError && <Banner kind="error">{inviteError}</Banner>}
-        <p className="muted">В Monzoid можно войти только по приглашению. Попроси администратора базы прислать ссылку и открой её в Telegram.</p>
+        <p className="muted">В Monzoid можно войти только по приглашению. Попроси администратора бюджета прислать ссылку и открой её в Telegram.</p>
       </div>
     );
   }
@@ -114,11 +115,11 @@ export function NewLedger({ currentYm, inviteError, onCreated, onCancel }: { cur
 
   return (
     <div className="screen">
-      <h1>Новая база</h1>
+      <h1>Новый бюджет</h1>
       {inviteError && <Banner kind="error">{inviteError}</Banner>}
       {error && <Banner kind="error">{error}</Banner>}
       <Field label="Название"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-      <Field label="Основная валюта" hint="Выбирается один раз: пересчёта базы в другую валюту пока нет.">
+      <Field label="Основная валюта" hint="Выбирается один раз: пересчёта бюджета в другую валюту пока нет.">
         <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
           {BASE_CURRENCIES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
         </select>
@@ -170,6 +171,25 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
 
   const base = `/ledgers/${ledger.id}`;
   const isAdmin = ledger.role === 'admin';
+  // Колокольчик: все уведомления базы, перечитываются вместе с экранами
+  const { data: notices } = useLoad<Notice[]>(`${base}/notices?v=${version}`);
+  const [seen, setSeen] = useState(() => readSeen(ledger.id));
+  const unseen = notices?.filter((n) => !seen.has(n.key)).length ?? 0;
+  const openNotices = () => {
+    setOverlay({ type: 'notices' });
+    if (notices) markSeen(ledger.id, notices);
+  };
+  const openNotice = (n: Notice) => {
+    setSeen(readSeen(ledger.id));
+    const t = n.target;
+    if (t.screen === 'import') return setOverlay({ type: 'import', batchId: t.batchId });
+    if (t.screen === 'settle') return setOverlay({ type: 'settle' });
+    closeOverlay();
+    if (t.screen === 'month') { setYm(t.ym); setTab('month'); }
+    else if (t.screen === 'pot') { setPotToOpen(t.potId); setTab('pots'); }
+    else if (t.screen === 'fund') { setFundFilter(t.fundId); setTab('entries'); }
+    else setTab('entries');
+  };
   const refresh = () => setVersion((v) => v + 1);
   const closeOverlay = () => {
     setOverlay(null);
@@ -201,6 +221,9 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
   if (overlay?.type === 'settle') {
     return <SettleScreen base={base} ym={me.currentYm} isAdmin={isAdmin} onClose={closeOverlay} />;
   }
+  if (overlay?.type === 'notices') {
+    return <NoticesScreen notices={notices} seen={seen} onOpen={openNotice} onClose={() => { setSeen(readSeen(ledger.id)); closeOverlay(); }} />;
+  }
   if (overlay?.type === 'plan') {
     return <PlanScreen base={base} ym={ym} onClose={closeOverlay} />;
   }
@@ -208,8 +231,12 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
   return (
     <div className="app">
       <div className="screen">
+        <div className="top-bar">
+          <span className="ledger-name">{tab === 'month' ? ledger.name : ''}</span>
+          <Bell count={unseen} onClick={openNotices} />
+        </div>
         {inviteError && <Banner kind="error">{inviteError}</Banner>}
-        {ledger.locked && <Banner kind="warn">База заблокирована: можно только смотреть. Снять блокировку: База → Настройки базы.</Banner>}
+        {ledger.locked && <Banner kind="warn">Бюджет заблокирован: можно только смотреть. Снять блокировку: Бюджет → Настройки бюджета.</Banner>}
         {/* «Месяц» и «Операции» на одной вкладке: переключатель сверху */}
         {(tab === 'month' || tab === 'entries') && (
           <div className="sticky-head">
@@ -220,7 +247,6 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
           <MonthScreen
             key={version}
             base={base}
-            ledgerName={ledger.name}
             userId={me.user.id}
             ym={ym}
             currentYm={me.currentYm}
@@ -249,7 +275,7 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
         </>
       )}
       <nav className="tabs">
-        {([['month', 'Месяц'], ['history', 'Статистика'], ['pots', 'Вклады'], ['base', 'База'], ['more', 'Ещё']] as [Tab, string][]).map(([id, label]) => {
+        {([['month', 'Месяц'], ['history', 'Статистика'], ['pots', 'Вклады'], ['base', 'Бюджет'], ['more', 'Ещё']] as [Tab, string][]).map(([id, label]) => {
           const active = id === 'month' ? tab === 'month' || tab === 'entries' : tab === id;
           return <button key={id} className={active ? 'active' : ''} onClick={() => (id === 'month' ? !active && setTab(monthSub) : setTab(id))}>{label}</button>;
         })}

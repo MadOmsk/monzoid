@@ -642,7 +642,7 @@ export function EntryForm({ base, ym, userId, isAdmin, entry, fundId, income, re
       <Header title={entry ? 'Операция' : 'Новая операция'} onBack={() => leaveForm(onClose)} />
       {error && <Banner kind="error">{error}</Banner>}
       {saved && <Banner kind="ok">{saved}</Banner>}
-      {!isAdmin && <Banner>Эта сумма добавится к тому, что база должна тебе.</Banner>}
+      {!isAdmin && <Banner>Эта сумма добавится к тому, что бюджет должен тебе.</Banner>}
       {entry?.closed && !unlocked && (
         <Banner>
           Месяц закрыт. Комментарий{kind === 'refund' ? ' и покупку для возврата' : ''} можно поправить сразу, итоги от них не меняются.{' '}
@@ -736,7 +736,7 @@ export function EntryForm({ base, ym, userId, isAdmin, entry, fundId, income, re
         <TagPicker value={tags} options={[...frequent, ...(allTags ?? []).map((t) => t.name)]} onChange={(next) => { tagsTouched.current = true; setTags(next); }} />
       </div>
       {isAdmin && kind !== 'income' && (
-        <Field label="Кто платил" hint="Если своими деньгами платил участник, база будет должна ему эту сумму.">
+        <Field label="Кто платил" hint="Если своими деньгами платил участник, бюджет будет должен ему эту сумму.">
           <select value={paidBy} onChange={(e) => setPaidBy(e.target.value ? Number(e.target.value) : '')}>
             <option value="">Общие деньги</option>
             {members?.map((m) => <option key={m.userId} value={m.userId}>{memberLabel(m.name)}</option>)}

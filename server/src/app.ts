@@ -13,6 +13,7 @@ import { BACKUP_INTERVALS, backupSettings, sendBackup, updateBackupSettings, typ
 import { assertWritable, buildReports, closeMonth, createVirtualMember, DomainError, ensurePlans, hiddenFundIds, isClosed, isVirtual, leaveLedger, leavePreview, memberDebts, mergeVirtualMember, paceAlerts, reopenMonth, stopCredits, syncCredits, ymOf } from './domain.js';
 import { applyDecisions, cancelImport, createImport, getImport, listOpenImports, listSentImports, revertImport, saveDraft, type UploadedFile } from './imports.js';
 import { listQueue, processQueue, removeQueued } from './queue.js';
+import { listNotices } from './notifications.js';
 import { syncProceeds } from './proceeds.js';
 import { interestReminders, nextInterest, PAYOUTS, saveDeposit, type InterestTo, type Payout } from './interest.js';
 import { backfillPotPrices, backfillRates, convert, ensureRatesOn, freshenMarket, potQuotes, rateOn, saveQuote, stockPriceOn, valuePots, type MarketSource } from './market.js';
@@ -239,7 +240,7 @@ export function buildApp(options: AppOptions) {
     const user = authenticate(req);
     const ledgerId = Number((req.params as any).ledgerId);
     const member = get<{ role: string; display_name: string }>(db, 'SELECT role, display_name FROM members WHERE ledger_id = ? AND user_id = ? AND inactive_at IS NULL', ledgerId, user.id);
-    if (!member) throw new DomainError('Нет доступа к этой базе', 403);
+    if (!member) throw new DomainError('Нет доступа к этому бюджету', 403);
     const isAdmin = member.role === 'admin';
     if (adminOnly && !isAdmin) throw new DomainError('Это может только администратор', 403);
     // Заблокированная база только читается; снять блокировку можно в её настройках
@@ -249,7 +250,7 @@ export function buildApp(options: AppOptions) {
     const leaving = req.method === 'POST' && req.routeOptions.url === `${L}/leave`;
     // Копия на данные не влияет: её можно настроить и отправить и у заблокированной базы
     const backup = req.routeOptions.url?.startsWith(`${L}/backup`);
-    if (locked && req.method !== 'GET' && !unlocking && !leaving && !backup) throw new DomainError('База заблокирована. Сними блокировку в настройках базы.', 423);
+    if (locked && req.method !== 'GET' && !unlocking && !leaving && !backup) throw new DomainError('Бюджет заблокирован. Сними блокировку в настройках бюджета.', 423);
     // Начисления появляются сами с наступлением месяца и следуют за планом
     if (!locked) tx(db, () => syncCredits(db, ledgerId, currentYm()));
     // Деньги от продажи актива во вклад следуют за продажей и расходами по активу; после записи их ставит хук onSend
@@ -430,7 +431,7 @@ export function buildApp(options: AppOptions) {
       .parse(req.body);
     const locked = !!get<{ locked: number }>(db, 'SELECT locked FROM ledgers WHERE id = ?', ledgerId)!.locked;
     if (locked && body.locked !== false && (body.name !== undefined || body.startYm !== undefined)) {
-      throw new DomainError('База заблокирована. Сними блокировку, чтобы менять настройки.', 423);
+      throw new DomainError('Бюджет заблокирован. Сними блокировку, чтобы менять настройки.', 423);
     }
     if (body.startYm !== undefined) {
       if (get(db, 'SELECT 1 x FROM closed_months WHERE ledger_id = ? LIMIT 1', ledgerId)) {
@@ -449,7 +450,7 @@ export function buildApp(options: AppOptions) {
     const { ledgerId, userId, isAdmin } = access(req);
     const ym = Ym.parse((req.query as any).ym ?? currentYm());
     const ledger = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId)!;
-    if (ym < ledger.start_ym) throw new DomainError(`База начинается с ${ledger.start_ym}.`);
+    if (ym < ledger.start_ym) throw new DomainError(`Бюджет начинается с ${ledger.start_ym}.`);
     if (!isClosed(db, ledgerId, ym)) ensurePlans(db, ledgerId, ym);
     const reports = buildReports(db, ledgerId, ym);
     const debts = memberDebts(db, ledgerId);
@@ -459,6 +460,12 @@ export function buildApp(options: AppOptions) {
     // Проценты по депозитам, которые пора подтвердить: одной плашкой на «Месяце» раз в месяц, чтобы не искать по вкладам
     const interestDue = isAdmin ? interestReminders(db, ledgerId, today) : [];
     return { report: reports.at(-1), startYm: ledger.start_ym, lastClosed, isAdmin, debts: isAdmin ? debts : debts.filter((d) => d.userId === userId), paceAlerts: alerts, interestDue };
+  });
+
+  // Все уведомления базы для колокольчика: то же, что в плашках на экранах, одним списком
+  app.get(`${L}/notices`, async (req) => {
+    const { ledgerId, userId, isAdmin } = access(req);
+    return listNotices(db, ledgerId, userId, isAdmin);
   });
 
   app.get(`${L}/history`, async (req) => {
@@ -1025,7 +1032,7 @@ export function buildApp(options: AppOptions) {
     if (body.role === 'admin' && isVirtual(target)) throw new DomainError('Виртуальный участник не может быть администратором.');
     if (body.role === 'member' && target === userId) {
       const admins = get<{ c: number }>(db, `SELECT COUNT(*) c FROM members WHERE ledger_id = ? AND role = 'admin' AND inactive_at IS NULL`, ledgerId)!.c;
-      if (admins < 2) throw new DomainError('В базе должен остаться хотя бы один администратор.');
+      if (admins < 2) throw new DomainError('В бюджете должен остаться хотя бы один администратор.');
     }
     if (body.name !== undefined) run(db, 'UPDATE members SET display_name = ? WHERE ledger_id = ? AND user_id = ?', body.name, ledgerId, target);
     if (body.emoji !== undefined) run(db, 'UPDATE members SET emoji = ? WHERE ledger_id = ? AND user_id = ?', body.emoji, ledgerId, target);

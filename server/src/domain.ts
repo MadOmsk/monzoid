@@ -103,7 +103,7 @@ export function isClosed(db: Db, ledgerId: number, ym: string): boolean {
 export function assertWritable(db: Db, ledgerId: number, date: string, recalc = false): void {
   const ym = ymOf(date);
   const ledger = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId)!;
-  if (ym < ledger.start_ym) throw new DomainError(`Дата ${date} раньше стартового месяца базы (${ledger.start_ym}).`);
+  if (ym < ledger.start_ym) throw new DomainError(`Дата ${date} раньше стартового месяца бюджета (${ledger.start_ym}).`);
   // 409 клиент понимает как «нужно согласие на пересчёт»
   if (!recalc && isClosed(db, ledgerId, ym)) throw new DomainError(`Месяц ${ym} закрыт. Изменение пересчитает итоги этого и следующих месяцев.`, 409);
 }
@@ -111,7 +111,7 @@ export function assertWritable(db: Db, ledgerId: number, date: string, recalc = 
 /** Отчёты по всем месяцам от старта базы до toYm включительно. */
 export function buildReports(db: Db, ledgerId: number, toYm: string): MonthReport[] {
   const ledger = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId);
-  if (!ledger) throw new DomainError('База не найдена', 404);
+  if (!ledger) throw new DomainError('Бюджет не найден', 404);
 
   const funds = all<{ id: number; name: string; opening_balance: number; archived: number }>(
     db,
@@ -512,14 +512,14 @@ const MEMBER_LINKS: [string, string][] = [
 /** Что будет при выходе участника из базы: долг, кому перейдут права администратора, или почему выйти нельзя. */
 export function leavePreview(db: Db, ledgerId: number, userId: number) {
   const me = get<{ role: string }>(db, 'SELECT role FROM members WHERE ledger_id = ? AND user_id = ? AND inactive_at IS NULL', ledgerId, userId);
-  if (!me) throw new DomainError('Ты не участник этой базы.', 404);
+  if (!me) throw new DomainError('Ты не участник этого бюджета.', 404);
   const owed = memberDebts(db, ledgerId).find((d) => d.userId === userId)?.owed ?? 0;
   const otherAdmins = get<{ c: number }>(db, `SELECT COUNT(*) c FROM members WHERE ledger_id = ? AND role = 'admin' AND inactive_at IS NULL AND user_id <> ?`, ledgerId, userId)!.c;
   // Без администратора базой некому управлять: права переходят первому из оставшихся людей с аккаунтом
   const heir = me.role === 'admin' && !otherAdmins
     ? get<{ user_id: number; display_name: string }>(db, 'SELECT user_id, display_name FROM members WHERE ledger_id = ? AND inactive_at IS NULL AND user_id > 0 AND user_id <> ? ORDER BY rowid LIMIT 1', ledgerId, userId) ?? null
     : null;
-  const blocked = me.role === 'admin' && !otherAdmins && !heir ? 'Ты последний участник с аккаунтом: после выхода в базу никто не сможет зайти. Сначала пригласи кого-нибудь или просто заблокируй базу.' : null;
+  const blocked = me.role === 'admin' && !otherAdmins && !heir ? 'Ты последний участник с аккаунтом: после выхода в бюджет никто не сможет зайти. Сначала пригласи кого-нибудь или просто заблокируй бюджет.' : null;
   return { owed, heir: heir ? { userId: heir.user_id, name: heir.display_name } : null, blocked };
 }
 

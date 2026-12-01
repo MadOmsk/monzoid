@@ -112,7 +112,7 @@ export function reminderAction(db: Db, userId: number, reminderId: number, actio
     userId,
   );
   if (!r) return 'Платёж уже подтверждён или удалён.';
-  if (r.locked) return 'База заблокирована, платёж не изменить.';
+  if (r.locked) return 'Бюджет заблокирован, платёж не изменить.';
   if (action === 'x') {
     run(db, `UPDATE reminders SET inactive_at = datetime('now') WHERE id = ?`, r.id);
     return r.repeat ? 'Повторяющийся платёж удалён совсем.' : 'Платёж удалён.';
@@ -147,7 +147,7 @@ export function takeNotices(db: Db, now = Date.now()): Notice[] {
     if (!s || !canNotify(db, n.recipient_id, n.ledger_id)) continue;
     const ledger = ledgerOf(n.ledger_id);
     const owed = memberDebts(db, n.ledger_id).find((d) => d.userId === n.recipient_id)?.owed ?? 0;
-    const rest = owed > 0 ? `База ещё должна ${money(owed, ledger.currency)}.` : owed < 0 ? `Переплата ${money(owed, ledger.currency)}.` : 'Долг закрыт.';
+    const rest = owed > 0 ? `Бюджет ещё должен ${money(owed, ledger.currency)}.` : owed < 0 ? `Переплата ${money(owed, ledger.currency)}.` : 'Долг закрыт.';
     out.push({ chatId: n.recipient_id, ledgerId: n.ledger_id, screen: 'settle', text: `«${ledger.name}»: выплата вам ${money(s.amount, ledger.currency)}${s.comment ? ` (${s.comment})` : ''}, вносит ${nameOf(n.ledger_id, n.actor_id)}. ${rest}` });
   }
 

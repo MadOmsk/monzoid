@@ -30,22 +30,22 @@ export function SettingsScreen({ base, ledger, onChanged, onBack }: { base: stri
 
   return (
     <>
-      <Header title="Настройки базы" onBack={onBack} />
+      <Header title="Настройки бюджета" onBack={onBack} />
       {error && <Banner kind="error">{error}</Banner>}
       {saved && <Banner kind="ok">Сохранено</Banner>}
 
       <label className="check-row">
         <input type="checkbox" checked={ledger.locked} onChange={(e) => { setSaved(false); void patch({ locked: e.target.checked }); }} />
         <span>
-          <b>Заблокировать базу</b>
-          <div className="muted small">Можно только смотреть: операции, планы, вклады и настройки не меняются, начисления не создаются. Оформление меняется и в заблокированной базе.</div>
+          <b>Заблокировать бюджет</b>
+          <div className="muted small">Можно только смотреть: операции, планы, вклады и настройки не меняются, начисления не создаются. Оформление меняется и в заблокированном бюджете.</div>
         </span>
       </label>
 
       <Field label="Название"><input value={name} disabled={ledger.locked} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Первый месяц учёта"><input type="month" value={startYm} max={today().slice(0, 7)} disabled={ledger.locked} onChange={(e) => setStartYm(e.target.value)} /></Field>
-      <Field label="Основная валюта" hint="Выбирается при создании базы и не меняется."><input value={ledger.currency} disabled /></Field>
-      <p className="muted small">Свободные средства на начало учёта задаются корректировкой первого месяца: «База» → «Корректировки».</p>
+      <Field label="Основная валюта" hint="Выбирается при создании бюджета и не меняется."><input value={ledger.currency} disabled /></Field>
+      <p className="muted small">Свободные средства на начало учёта задаются корректировкой первого месяца: «Бюджет» → «Корректировки».</p>
       <Button primary disabled={ledger.locked} onClick={save}>Сохранить</Button>
     </>
   );
@@ -72,21 +72,21 @@ export function AppearanceScreen({ me, onChanged, onBack }: { me: Me; onChanged:
   return (
     <>
       <Header title="Оформление" onBack={onBack} />
-      <p className="muted small">Оформление твоё личное и одно на все базы. Заблокированная база показывается серым шрифтом.</p>
+      <p className="muted small">Оформление твоё личное и одно на все бюджеты. Заблокированный бюджет показывается серым шрифтом.</p>
       {error && <Banner kind="error">{error}</Banner>}
 
       <label className="check-row">
         <input type="checkbox" checked={me.user.fundEmoji} onChange={(e) => void patch({ fundEmoji: e.target.checked })} />
         <span>
           <b>Эмодзи у фондов</b>
-          <div className="muted small">Показывать значок перед названием фонда. Значки меняются в «База» → «Фонды».</div>
+          <div className="muted small">Показывать значок перед названием фонда. Значки меняются в «Бюджет» → «Фонды».</div>
         </span>
       </label>
       <label className="check-row">
         <input type="checkbox" checked={me.user.memberEmoji} onChange={(e) => void patch({ memberEmoji: e.target.checked })} />
         <span>
           <b>Эмодзи у участников</b>
-          <div className="muted small">Показывать значок перед именем участника. Значок меняется в «База» → «Участники».</div>
+          <div className="muted small">Показывать значок перед именем участника. Значок меняется в «Бюджет» → «Участники».</div>
         </span>
       </label>
 

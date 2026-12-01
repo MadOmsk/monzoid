@@ -855,7 +855,7 @@ function OpeningEditor({ base, pot, onChanged }: { base: string; pot: Pot; onCha
   return (
     <div className="stack">
       {error && <Banner kind="error">{error}</Banner>}
-      <p className="muted small">{pot.kind === 'asset' ? 'Стоимость актива, который был на старте базы.' : 'Что было во вкладе на старте базы.'} Входит в итоги с первого месяца и не списывается со свободных средств, поэтому меняет «Всего» во всех месяцах.</p>
+      <p className="muted small">{pot.kind === 'asset' ? 'Стоимость актива, который был на старте бюджета.' : 'Что было во вкладе на старте бюджета.'} Входит в итоги с первого месяца и не списывается со свободных средств, поэтому меняет «Всего» во всех месяцах.</p>
       <label className="field"><span>{pot.kind === 'asset' ? `Стоимость, ${symbol()}` : `Вложено, ${symbol()}`}</span><input inputMode="decimal" value={balance} onChange={(e) => setBalance(numberInput(e.target.value))} /></label>
       {counted && <label className="field"><span>Было, {unitLabel}</span><input inputMode="decimal" value={count} onChange={(e) => setCount(numberInput(e.target.value, { decimals: 8 }))} /></label>}
       <div className="inline-form">
@@ -1435,7 +1435,7 @@ function PotsManager({ base, tab, pots, baseCurrency, onChanged }: { base: strin
             />
           </div>
           {kind === 'cash' && deposit.fields}
-          <p className="muted small">{kind === 'asset' ? 'Уже имеющийся актив входит в общий итог с первого месяца базы и не списывается со свободных средств. Новый заводится без суммы, а потом покупается переводом.' : kind === 'cash' ? 'Сумма, которая уже лежала на старте учёта. Она не списывается со свободных средств, но входит в общий итог.' : `Заполни, только если ${kind === 'stock' ? 'акции были' : 'валюта была'} до начала учёта: «Есть» это сколько у тебя сейчас, «Заплачено» сколько ${symbol()} ты за это отдал, от этого считается доход. Со свободных средств это не списывается. Если будешь покупать в приложении, оставь поля пустыми.`}</p>
+          <p className="muted small">{kind === 'asset' ? 'Уже имеющийся актив входит в общий итог с первого месяца бюджета и не списывается со свободных средств. Новый заводится без суммы, а потом покупается переводом.' : kind === 'cash' ? 'Сумма, которая уже лежала на старте учёта. Она не списывается со свободных средств, но входит в общий итог.' : `Заполни, только если ${kind === 'stock' ? 'акции были' : 'валюта была'} до начала учёта: «Есть» это сколько у тебя сейчас, «Заплачено» сколько ${symbol()} ты за это отдал, от этого считается доход. Со свободных средств это не списывается. Если будешь покупать в приложении, оставь поля пустыми.`}</p>
           {createError && <Banner kind="error">{createError}</Banner>}
           <Button small onClick={create}>Создать</Button>
         </div>

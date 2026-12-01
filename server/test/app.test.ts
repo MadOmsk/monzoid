@@ -1532,7 +1532,7 @@ describe('настройки базы', () => {
 
     const blocked = await call(1, 'POST', `${base}/entries`, { date: '2026-10-05', kind: 'expense', amount: k(10), fundId: fund('Еда') });
     expect(blocked.status).toBe(423);
-    expect(blocked.body.error).toMatch(/заблокирована/);
+    expect(blocked.body.error).toMatch(/заблокирован/);
     expect((await call(1, 'POST', `${base}/adjustments`, { date: '2026-10-05', amount: k(1), comment: 'x' })).status).toBe(423);
     expect((await call(1, 'PATCH', base, { name: 'Другое' })).status).toBe(423);
     expect((await call(1, 'GET', `${base}/summary?ym=2026-10`)).status).toBe(200);
@@ -2222,7 +2222,7 @@ describe('выписки через бота', () => {
     const { base } = await ledger(call);
     const { io, sent } = bot(statement('1234', ['2026-10-03', '2026-10-01', '2026-10-20']));
     await handleUpdate(db, io, pdf(1));
-    expect(sent[0].text).toBe('Выписка Kaspi Gold по карте *1234 за 01.10.2026–20.10.2026 отправлена в очередь в приложении, база «Семья». Чтобы разнести операции по фондам, открой приложение и нажми «Обработать».');
+    expect(sent[0].text).toBe('Выписка Kaspi Gold по карте *1234 за 01.10.2026–20.10.2026 отправлена в очередь в приложении, бюджет «Семья». Чтобы разнести операции по фондам, открой приложение и нажми «Обработать».');
 
     const queue = (await call(1, 'GET', `${base}/queue`)).body;
     expect(queue).toMatchObject([{ bank: 'kaspi', account: '1234', dateFrom: '2026-10-01', dateTo: '2026-10-20', count: 3 }]);
@@ -2238,7 +2238,7 @@ describe('выписки через бота', () => {
     const second = (await call(1, 'POST', '/api/ledgers', { name: 'Тест', startYm: '2026-10' })).body.id;
     const { io, sent, edited } = bot(statement('5678', ['2026-10-05']));
     await handleUpdate(db, io, pdf(1));
-    expect(sent[0].text).toBe('Выписка Kaspi Gold по карте *5678 за 05.10.2026 прочитана. В какую базу её отправить?');
+    expect(sent[0].text).toBe('Выписка Kaspi Gold по карте *5678 за 05.10.2026 прочитана. В какой бюджет её отправить?');
     const buttons = sent[0].keyboard.inline_keyboard.flat();
     expect(buttons.map((b: any) => b.text)).toEqual(['Семья', 'Тест']);
     expect((await call(1, 'GET', `${first.base}/queue`)).body).toEqual([]);
@@ -2247,7 +2247,7 @@ describe('выписки через бота', () => {
     await handleUpdate(db, io, choose(2, buttons[1].callback_data));
     expect(edited).toEqual([]);
     await handleUpdate(db, io, choose(1, buttons[1].callback_data));
-    expect(edited[0]).toMatch(/отправлена в очередь в приложении, база «Тест»/);
+    expect(edited[0]).toMatch(/отправлена в очередь в приложении, бюджет «Тест»/);
     expect((await call(1, 'GET', `/api/ledgers/${second}/queue`)).body).toHaveLength(1);
     // Повторное нажатие ничего не меняет
     await handleUpdate(db, io, choose(1, buttons[0].callback_data));
@@ -2255,9 +2255,9 @@ describe('выписки через бота', () => {
 
     await call(1, 'PATCH', `/api/ledgers/${second}`, { locked: true });
     await handleUpdate(db, io, pdf(1, 2));
-    expect(sent.at(-1)!.text).toMatch(/отправлена в очередь в приложении, база «Семья»/);
+    expect(sent.at(-1)!.text).toMatch(/отправлена в очередь в приложении, бюджет «Семья»/);
     await handleUpdate(db, io, pdf(3, 3));
-    expect(sent.at(-1)!.text).toMatch(/не участник ни одной базы/);
+    expect(sent.at(-1)!.text).toMatch(/не участник ни одного бюджета/);
   });
 
   it('участник видит и убирает только свои выписки', async () => {
@@ -2816,5 +2816,19 @@ describe('копия базы в Telegram', () => {
     expect(dueLedgers(db, new Date('2026-11-19T00:00:00Z'))).toEqual([id]);
     updateBackupSettings(db, id, { enabled: false });
     expect(dueLedgers(db, new Date('2026-12-30T00:00:00Z'))).toEqual([]);
+  });
+});
+
+describe('уведомления', () => {
+  it('колокольчик собирает незакрытый месяц, уведомление пропадает после действия', async () => {
+    const { call } = setup();
+    const { base } = await ledger(call);
+    const keys = async () => ((await call(1, 'GET', `${base}/notices`)).body as { key: string }[]).map((n) => n.key);
+    const first = '2026-10';
+    const now = new Date().toISOString().slice(0, 7);
+    if (first >= now) return;
+    expect(await keys()).toContain(`close:${first}`);
+    expect((await call(1, 'POST', `${base}/months/${first}/close`)).status).toBe(200);
+    expect(await keys()).not.toContain(`close:${first}`);
   });
 });

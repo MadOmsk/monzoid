@@ -184,7 +184,7 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
   const rows = data?.rows ?? [];
   const blockReason = (row: ImportRow): string | null => {
     const ym = row.date.slice(0, 7);
-    if (data && ym < data.startYm) return `Учёт в базе начинается с месяца «${monthName(data.startYm)}»`;
+    if (data && ym < data.startYm) return `Учёт в бюджете начинается с месяца «${monthName(data.startYm)}»`;
     if (data?.closedMonths.includes(ym)) return `Месяц «${monthName(ym)}» закрыт`;
     return null;
   };
@@ -302,7 +302,7 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
       {rows.length === 0 && <Banner kind="ok">Новых операций нет.</Banner>}
       {hasEarly && (
         <Banner kind="warn">
-          В выписке есть операции за {monthName(earliest)}, а учёт в базе начинается с месяца «{monthName(data.startYm)}». Такие операции пока нельзя внести.
+          В выписке есть операции за {monthName(earliest)}, а учёт в бюджете начинается с месяца «{monthName(data.startYm)}». Такие операции пока нельзя внести.
           {canMoveStart ? ' Если начать учёт раньше, стартовые остатки будут относиться к началу нового первого месяца.' : ' Первый месяц уже нельзя сдвинуть.'}
         </Banner>
       )}

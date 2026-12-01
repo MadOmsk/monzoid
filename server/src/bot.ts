@@ -51,7 +51,7 @@ function writableLedgers(db: Db, userId: number) {
 }
 
 const queuedText = (what: string, ledger: string) =>
-  `Выписка ${what} отправлена в очередь в приложении, база «${ledger}». Чтобы разнести операции по фондам, открой приложение и нажми «Обработать».`;
+  `Выписка ${what} отправлена в очередь в приложении, бюджет «${ledger}». Чтобы разнести операции по фондам, открой приложение и нажми «Обработать».`;
 
 export async function handleUpdate(db: Db, io: BotIo, update: TgUpdate): Promise<void> {
   const callback = update.callback_query;
@@ -69,7 +69,7 @@ ${result}`);
     const item = kind === 'q' ? queued(db, Number(rawId)) : undefined;
     const ledger = writableLedgers(db, callback.from.id).find((l) => l.id === Number(rawLedger));
     if (!item || item.userId !== callback.from.id || item.ledgerId !== null || !ledger) {
-      await io.answer(callback.id, 'Эта выписка уже в очереди или база недоступна.');
+      await io.answer(callback.id, 'Эта выписка уже в очереди или бюджет недоступен.');
       return;
     }
     assignLedger(db, item.id, ledger.id);
@@ -97,12 +97,12 @@ ${result}`);
     return;
   }
   if (!get(db, 'SELECT 1 x FROM members WHERE user_id = ? AND inactive_at IS NULL', userId)) {
-    await io.send(chat, 'Ты пока не участник ни одной базы. Открой приложение по приглашению, потом присылай выписки.');
+    await io.send(chat, 'Ты пока не участник ни одного бюджета. Открой приложение по приглашению, потом присылай выписки.');
     return;
   }
   const ledgers = writableLedgers(db, userId);
   if (!ledgers.length) {
-    await io.send(chat, 'Все твои базы заблокированы. Сними блокировку в приложении: База → Настройки базы.');
+    await io.send(chat, 'Все твои бюджеты заблокированы. Сними блокировку в приложении: Бюджет → Настройки бюджета.');
     return;
   }
 
@@ -125,7 +125,7 @@ ${result}`);
     return;
   }
   const item = enqueueStatement(db, userId, name, parsed, null);
-  await io.send(chat, `Выписка ${describe(item)} прочитана. В какую базу её отправить?`, {
+  await io.send(chat, `Выписка ${describe(item)} прочитана. В какой бюджет её отправить?`, {
     inline_keyboard: ledgers.map((l) => [{ text: l.name, callback_data: `q:${item.id}:${l.id}` }]),
   });
 }

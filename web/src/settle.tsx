@@ -55,7 +55,7 @@ export function SettleScreen({ base, ym, isAdmin, onClose }: { base: string; ym:
               {memberLabel(d.name)}
               <small className="muted">{d.settledUntil ? `расчёт по ${dayMonth(d.settledUntil)}` : 'дата расчёта не отмечена'}</small>
             </span>
-            {d.owed > 0 && <span>база должна <b>{money(d.owed)}</b></span>}
+            {d.owed > 0 && <span>бюджет должен <b>{money(d.owed)}</b></span>}
             {d.owed < 0 && <span>переплата <b>{money(-d.owed)}</b></span>}
             {d.owed === 0 && <span className="muted">расчёт закрыт</span>}
           </li>

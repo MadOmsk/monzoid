@@ -577,3 +577,12 @@ tr.open-month th, tr.open-month td { opacity: .55; }
 }
 .select-bar .select-count { flex: 1; font-size: 14px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .entry-list b.refunded { text-decoration: line-through; opacity: .7; }
+
+/* Колокольчик уведомлений вверху справа, рядом название базы */
+.top-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; margin: -6px 0 -4px; }
+.top-bar .ledger-name { flex: 1; padding-left: 36px; }
+.bell { position: relative; width: 36px; height: 32px; display: grid; place-items: center; color: var(--muted); }
+.bell-badge { position: absolute; top: 0; right: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
+.banner.notice { text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.notice-title { font-weight: 600; }
+.notice-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--danger); vertical-align: middle; }
