@@ -609,4 +609,6 @@ tr.open-month th, tr.open-month td { opacity: .55; }
 :root .compact-table.money-split tbody th small { font-size: 11px; }
 :root .compact-table.money-split th:last-child, :root .compact-table.money-split td:last-child { padding-right: 5px; }
 :root .compact-table.money-split thead th { font-size: 12px; }
-:root .compact-table.money-split td.flow { font-size: 12px; padding-left: 5px; }
+:root .compact-table.money-split td { font-size: 12px; padding-left: 4px; }
+:root .compact-table.money-split td .cell-delta { font-size: 11.5px; }
+:root .compact-table.money-split thead small { white-space: normal; }

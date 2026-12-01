@@ -358,7 +358,7 @@ function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; 
       <Segmented value={shownMode} options={[['money', baseName], ['currency', 'Вклады'], ...(hasAssets ? [['assets', 'Активы'] as [TotalsMode, string]] : []), ['capital', 'Итого']]} onChange={setMode} />
       <p className="muted small">
         {shownMode === 'money'
-          ? 'Изменение за месяц по частям, как в итоге месяца: «Доход − план» и «Траты» это свободные, траты это покупки вкладов и активов, расходы по активам, корректировки и переносы. Вместе с изменением фондов они дают изменение денег под остатком в последнем столбце.'
+          ? 'Сверху остаток на конец месяца, снизу изменение за месяц. Свободные меняются на «доход − план» и «траты» (покупки вкладов и активов, корректировки, переносы); вместе с изменением фондов это изменение денег в последнем столбце.'
           : shownMode === 'currency'
           ? `Депозиты это вклады в основной валюте, валюта и акции по курсу и котировкам на конец месяца.${hasInterest ? ` Третья строка у депозитов: начисленные за месяц проценты (всего ${money(interestTotal)}).` : ''}`
           : shownMode === 'assets'
@@ -369,7 +369,7 @@ function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; 
         <table className={`compact-table${shownMode === 'money' || shownMode === 'currency' ? ' money-split' : ''}`}>
           <thead>
             {shownMode === 'money'
-              ? <tr><th>Месяц</th><th>Доход<br />− план</th><th>Траты<br />своб.</th><th>Фонды</th><th>{baseName}</th></tr>
+              ? <tr><th>Месяц</th><th>Своб.<br /><small>доход − план</small></th><th><small>траты</small></th><th>Фонды</th><th>{baseName}</th></tr>
               : shownMode === 'currency'
               ? <tr><th>Месяц</th><th>Депозиты</th><th>Валюта</th><th>Акции</th><th>Всего</th></tr>
               : shownMode === 'assets'
@@ -382,9 +382,9 @@ function TotalsTable({ base, months: closedMonths, currentYm }: { base: string; 
                 <th scope="row">{m.closed ? monthShort(m.ym) : m.ym === openYm ? <>сейчас<br /><small className="muted">{monthShort(m.ym)}</small></> : <>{monthShort(m.ym)}<br /><small className="muted">не закрыт</small></>}</th>
                 {shownMode === 'money' ? (
                   <>
-                    <td className={`flow ${tone(incomeMinusPlan)}`}>{signedCell(incomeMinusPlan)}</td>
-                    <td className={`flow ${tone(freeSpent)}`}>{signedCell(freeSpent)}</td>
-                    <td className={`flow ${tone(m.fundsDelta)}`}>{signedCell(m.fundsDelta)}</td>
+                    <ValueCell value={m.freeAfter} delta={incomeMinusPlan} />
+                    <td><div>&nbsp;</div><div className={`cell-delta ${tone(freeSpent) || 'muted'}`}>{signedCell(freeSpent)}</div></td>
+                    <ValueCell value={m.fundsAfter} delta={m.fundsDelta} />
                     <ValueCell value={m.moneyAfter} delta={moneyDelta} strong />
                   </>
                 ) : shownMode === 'currency' ? (
