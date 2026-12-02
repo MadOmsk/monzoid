@@ -14,7 +14,7 @@ import { PotsScreen } from './pots';
 import { Bell, markSeen, NoticesScreen, readSeen, type Notice } from './notices';
 import { activeTheme, applyTheme, onSystemThemeChange } from './themes';
 
-type Tab = 'month' | 'entries' | 'history' | 'pots' | 'base' | 'more';
+type Tab = 'month' | 'funds' | 'entries' | 'history' | 'pots' | 'base' | 'more';
 type Overlay = { type: 'add'; reminder?: Reminder } | { type: 'reminder'; reminder?: Reminder } | { type: 'edit'; entry: any } | { type: 'import'; batchId?: number } | { type: 'plan' } | { type: 'settle' } | { type: 'notices' } | null;
 
 const LEDGER_KEY = 'monzoid.ledger';
@@ -147,9 +147,9 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
   const [tab, setCurrentTab] = useState<Tab>(initial === 'entries' ? 'entries' : 'month');
   const [tabHistory, setTabHistory] = useState<Tab[]>([]);
   // Нижняя кнопка «Месяц» открывает ту подвкладку, где были в последний раз
-  const [monthSub, setMonthSub] = useState<'month' | 'entries'>(initial === 'entries' ? 'entries' : 'month');
+  const [monthSub, setMonthSub] = useState<'month' | 'funds' | 'entries'>(initial === 'entries' ? 'entries' : 'month');
   useEffect(() => {
-    if (tab === 'month' || tab === 'entries') setMonthSub(tab);
+    if (tab === 'month' || tab === 'funds' || tab === 'entries') setMonthSub(tab);
   }, [tab]);
   const setTab = (next: Tab) => {
     if (next === tab) return;
@@ -232,22 +232,23 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
     <div className="app">
       <div className="screen with-bar">
         <div className="top-bar">
-          <span className="ledger-name">{tab === 'month' ? ledger.name : ''}</span>
+          <span className="ledger-name">{tab === 'month' || tab === 'funds' ? ledger.name : ''}</span>
           <Bell count={unseen} onClick={openNotices} />
         </div>
         {inviteError && <Banner kind="error">{inviteError}</Banner>}
         {ledger.locked && <Banner kind="warn">Бюджет заблокирован: можно только смотреть. Снять блокировку: Бюджет → Настройки бюджета.</Banner>}
-        {/* «Месяц» и «Операции» на одной вкладке: переключатель сверху */}
-        {(tab === 'month' || tab === 'entries') && (
+        {/* «Месяц», «Фонды» и «Операции» на одной вкладке: переключатель сверху */}
+        {(tab === 'month' || tab === 'funds' || tab === 'entries') && (
           <div className="sticky-head">
-            <Segmented value={tab} options={[['month', 'Месяц'], ['entries', 'Операции']]} onChange={setTab} />
+            <Segmented value={tab} options={[['month', 'Месяц'], ['funds', 'Фонды'], ['entries', 'Операции']]} onChange={setTab} />
             {/* Месяц в закреплённой шапке: при прокрутке видно, какой месяц открыт */}
-            {tab === 'month' && <MonthNav ym={ym} onYm={setYm} min={ledger.startYm} max={me.currentYm} />}
+            {(tab === 'month' || tab === 'funds') && <MonthNav ym={ym} onYm={setYm} min={ledger.startYm} max={me.currentYm} />}
           </div>
         )}
-        {tab === 'month' && (
+        {(tab === 'month' || tab === 'funds') && (
           <MonthScreen
             key={version}
+            view={tab}
             base={base}
             userId={me.user.id}
             ym={ym}
@@ -268,7 +269,7 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
         {tab === 'base' && <MoreScreen key={`base${version}`} section="base" base={base} ledger={ledger} me={me} onSwitch={onSwitch} onChanged={onChanged} />}
         {tab === 'more' && <MoreScreen key={version} section="app" base={base} ledger={ledger} me={me} onSwitch={onSwitch} onChanged={onChanged} />}
       </div>
-      {(tab === 'month' || (tab === 'entries' && !selecting)) && !ledger.locked && (
+      {(tab === 'month' || tab === 'funds' || (tab === 'entries' && !selecting)) && !ledger.locked && (
         <>
           {/* Расчёты с участниками: рядом с плюсом, чтобы не искать в «Базе» */}
           <button className="fab fab-third" aria-label="Запланировать платёж" onClick={() => setOverlay({ type: 'reminder' })}>⏰</button>
@@ -278,7 +279,7 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
       )}
       <nav className="tabs">
         {([['month', 'Месяц'], ['history', 'Статистика'], ['pots', 'Вклады'], ['base', 'Бюджет'], ['more', 'Ещё']] as [Tab, string][]).map(([id, label]) => {
-          const active = id === 'month' ? tab === 'month' || tab === 'entries' : tab === id;
+          const active = id === 'month' ? tab === 'month' || tab === 'funds' || tab === 'entries' : tab === id;
           return <button key={id} className={active ? 'active' : ''} onClick={() => (id === 'month' ? !active && setTab(monthSub) : setTab(id))}>{label}</button>;
         })}
       </nav>

@@ -28,7 +28,9 @@ export function PaceBanner({ alerts }: { alerts: PaceAlert[] }) {
   );
 }
 
-export function MonthScreen({ base, userId, ym, currentYm, onYm, onFund, onPlan, onImport, onSettle, onPot }: {
+export function MonthScreen({ view = 'month', base, userId, ym, currentYm, onYm, onFund, onPlan, onImport, onSettle, onPot }: {
+  /** «Месяц»: итоги и уведомления; «Фонды»: список фондов с планом */
+  view?: 'month' | 'funds';
   base: string;
   userId: number;
   ym: string;
@@ -117,6 +119,49 @@ export function MonthScreen({ base, userId, ym, currentYm, onYm, onFund, onPlan,
     }
   }
 
+  if (view === 'funds') {
+    return (
+      <>
+        {fundsShown.length === 0 && (
+          <p className="muted">В этом месяце ещё нет плана. {isAdmin ? 'Задай лимиты по фондам.' : 'Его задаёт администратор.'}</p>
+        )}
+        {fundsShown.length > 0 && (
+          <p className="muted small">
+            <b>Справа</b>: остаток плана за месяц.<br />
+            <b>В фонде</b>: {report.closed
+              ? 'конверт фонда на конец этого месяца.'
+              : lastClosed
+                ? `конверт с остатками по ${monthName(lastClosed).toLowerCase()} и переносами. Открытый месяц добавится после закрытия.`
+                : 'стартовый остаток и переносы. Месяц добавится после закрытия.'}
+          </p>
+        )}
+        <ul className="fund-list">
+          {fundsShown.map((f) => {
+            const share = f.planned > 0 ? Math.min(f.spent / f.planned, 1) : f.spent > 0 ? 1 : 0;
+            return (
+              <li key={f.id}>
+                <button onClick={() => onFund(f.id)}>
+                  <div className="fund-top">
+                    <span>{fundLabel(f.name)}</span>
+                    <b className={tone(f.delta)}>{money(f.delta)}</b>
+                  </div>
+                  <div className="bar" aria-hidden><i className={f.delta < 0 ? 'over' : ''} style={{ width: `${Math.max(share * 100, 0)}%` }} /></div>
+                  <div className="fund-bottom muted">
+                    <span>{money(f.spent)} из {money(f.planned)}</span>
+                    <span>в фонде <span className={tone(f.envelope)}>{money(f.envelope)}</span></span>
+                  </div>
+                  {data.paceAlerts.some((a) => a.fundId === f.id) && <div className="pace-note">⚠ Тратится быстрее нормы</div>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {notPlanned.length > 0 && <p className="muted small">Без плана и расходов: {notPlanned.map((f) => fundLabel(f.name)).join(', ')}</p>}
+        {isAdmin && !report.closed && <div className="stack"><Button onClick={onPlan}>Править план месяца</Button></div>}
+      </>
+    );
+  }
+
   return (
     <>
       {report.closed && <Banner>Месяц закрыт, суммы зафиксированы.</Banner>}
@@ -138,6 +183,14 @@ export function MonthScreen({ base, userId, ym, currentYm, onYm, onFund, onPlan,
           ))}
         </div>
       )}
+      {debts.filter((d) => d.owed !== 0 || (d.credited && d.settledUntil)).map((d) => (
+        <button key={d.userId} className="banner info as-button" onClick={onSettle}>
+          {d.owed > 0 ? <>Бюджет должен участнику {memberLabel(d.name)}: <b>{exactMoney(d.owed)}</b></> : d.owed < 0 ? <>Переплата участнику {memberLabel(d.name)}: <b>{exactMoney(-d.owed)}</b></> : <>Расчёт с участником {memberLabel(d.name)} закрыт</>}
+          {d.settledUntil && <> · расчёт по {dayMonth(d.settledUntil)}</>} ›
+        </button>
+      ))}
+
+      <PaceBanner alerts={data.paceAlerts} />
       {actionsOnTop && monthActions}
 
       {totals && (
@@ -231,51 +284,6 @@ export function MonthScreen({ base, userId, ym, currentYm, onYm, onFund, onPlan,
       <StatementQueue base={base} userId={userId} onImport={onImport} />
 
       {!report.closed && <Button primary onClick={() => onImport()}>Загрузить выписку</Button>}
-
-      {debts.filter((d) => d.owed !== 0 || (d.credited && d.settledUntil)).map((d) => (
-        <button key={d.userId} className="banner info as-button" onClick={onSettle}>
-          {d.owed > 0 ? <>Бюджет должен участнику {memberLabel(d.name)}: <b>{exactMoney(d.owed)}</b></> : d.owed < 0 ? <>Переплата участнику {memberLabel(d.name)}: <b>{exactMoney(-d.owed)}</b></> : <>Расчёт с участником {memberLabel(d.name)} закрыт</>}
-          {d.settledUntil && <> · расчёт по {dayMonth(d.settledUntil)}</>} ›
-        </button>
-      ))}
-
-      <PaceBanner alerts={data.paceAlerts} />
-
-      <h2>Фонды</h2>
-      {fundsShown.length === 0 && (
-        <p className="muted">В этом месяце ещё нет плана. {isAdmin ? 'Задай лимиты по фондам.' : 'Его задаёт администратор.'}</p>
-      )}
-      {fundsShown.length > 0 && (
-        <p className="muted small">
-          <b>Справа</b>: остаток плана за месяц.<br />
-          <b>В фонде</b>: {report.closed
-            ? 'конверт фонда на конец этого месяца.'
-            : lastClosed
-              ? `конверт с остатками по ${monthName(lastClosed).toLowerCase()} и переносами. Открытый месяц добавится после закрытия.`
-              : 'стартовый остаток и переносы. Месяц добавится после закрытия.'}
-        </p>
-      )}
-      <ul className="fund-list">
-        {fundsShown.map((f) => {
-          const share = f.planned > 0 ? Math.min(f.spent / f.planned, 1) : f.spent > 0 ? 1 : 0;          return (
-            <li key={f.id}>
-              <button onClick={() => onFund(f.id)}>
-                <div className="fund-top">
-                  <span>{fundLabel(f.name)}</span>
-                  <b className={tone(f.delta)}>{money(f.delta)}</b>
-                </div>
-                <div className="bar" aria-hidden><i className={f.delta < 0 ? 'over' : ''} style={{ width: `${Math.max(share * 100, 0)}%` }} /></div>
-                <div className="fund-bottom muted">
-                  <span>{money(f.spent)} из {money(f.planned)}</span>
-                  <span>в фонде <span className={tone(f.envelope)}>{money(f.envelope)}</span></span>
-                </div>
-                {data.paceAlerts.some((a) => a.fundId === f.id) && <div className="pace-note">⚠ Тратится быстрее нормы</div>}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {notPlanned.length > 0 && <p className="muted small">Без плана и расходов: {notPlanned.map((f) => fundLabel(f.name)).join(', ')}</p>}
 
       <MonthExtras base={base} ym={ym} />
 
