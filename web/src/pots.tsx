@@ -265,7 +265,7 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
           Проценты по вкладу «{p.name}» за {shortDate(p.interest!.due!.from)} – {shortDate(p.interest!.due!.last)} ждут подтверждения: {money(p.interest!.due!.amount)}
         </button>
       ))}
-      {present.length > 1 && <div className="sticky-head"><Segmented<Tab> value={current} options={present} onChange={setTab} /></div>}
+      {present.length > 1 && <div className="sticky-head"><Segmented<Tab> value={current} options={present} onChange={setTab} subtabs /></div>}
       {current === 'currency' && fxCurrencies.length > 1 && (
         <Segmented<string> value={fx} options={[['', 'Все'], ...fxCurrencies.map((c): [string, string] => [c, `${symbol(c)} ${c}`])]} onChange={setFxFilter} />
       )}

@@ -80,9 +80,10 @@ export function DateInput({ value, onChange, min, max, disabled, label, withTime
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+/** Со свойством subtabs это подвкладки экрана: их переключает свайп по верхней половине экрана. */
+export function Segmented<T extends string>({ value, options, onChange, subtabs }: { value: T; options: [T, string][]; onChange: (v: T) => void; subtabs?: boolean }) {
   return (
-    <div className="segmented" role="group">
+    <div className={subtabs ? 'segmented subtabs' : 'segmented'} role="group">
       {options.map(([id, label]) => (
         <button type="button" key={id} className={value === id ? 'active' : ''} aria-pressed={value === id} onClick={() => onChange(id)}>
           {label}

@@ -3,7 +3,7 @@ import { SettleScreen } from './settle';
 import { ReminderForm, type Reminder } from './reminders';
 import { api, startParam, telegram, useLoad, type Ledger, type Me } from './api';
 import { BASE_CURRENCIES, setBaseCurrency, setEmojis } from './format';
-import { confirmLeave, startBackNavigation, useBack } from './back';
+import { confirmLeave, startBackNavigation, useBack, useTabSwipe } from './back';
 import { Banner, Button, Field, MonthNav, Segmented, Spinner } from './ui';
 import { EntriesScreen, EntryForm, type EntryKind, type EntryPeriod } from './entries';
 import { HistoryScreen } from './history';
@@ -18,6 +18,7 @@ type Tab = 'month' | 'funds' | 'entries' | 'history' | 'pots' | 'base' | 'more';
 type Overlay = { type: 'add'; reminder?: Reminder } | { type: 'reminder'; reminder?: Reminder } | { type: 'edit'; entry: any } | { type: 'import'; batchId?: number } | { type: 'plan' } | { type: 'settle' } | { type: 'notices' } | null;
 
 const LEDGER_KEY = 'monzoid.ledger';
+const MAIN_TABS: [Tab, string][] = [['month', 'Месяц'], ['history', 'Статистика'], ['pots', 'Вклады'], ['base', 'Бюджет'], ['more', 'Ещё']];
 
 function readStored(): number | null {
   try {
@@ -209,6 +210,22 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
     setTabHistory((h) => h.slice(0, -1));
   });
 
+  // Свайп по нижней половине экрана листает нижние вкладки, по верхней подвкладки экрана.
+  // Если у экрана подвкладок нет, верхняя половина тоже листает нижние вкладки
+  useTabSwipe(!overlay && !selecting, (dir, y) => {
+    const subtabs = y < window.innerHeight / 2 ? document.querySelector('.segmented.subtabs') : null;
+    if (subtabs) {
+      const buttons = [...subtabs.querySelectorAll('button')];
+      const at = buttons.findIndex((b) => b.classList.contains('active'));
+      buttons[at + dir]?.click();
+      return;
+    }
+    const main = MAIN_TABS.map(([id]) => id);
+    const at = main.indexOf(tab === 'funds' || tab === 'entries' ? 'month' : tab);
+    const next = main[at + dir];
+    if (next) setTab(next === 'month' ? monthSub : next);
+  });
+
   if (overlay?.type === 'add' || overlay?.type === 'edit') {
     return <EntryForm base={base} ym={ym} userId={me.user.id} isAdmin={isAdmin} entry={overlay.type === 'edit' ? overlay.entry : undefined} fundId={fundFilter} income={tab === 'entries' && entryKind === 'income'} reminder={overlay.type === 'add' ? overlay.reminder : undefined} onClose={closeOverlay} />;
   }
@@ -240,7 +257,7 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
         {/* «Месяц», «Фонды» и «Операции» на одной вкладке: переключатель сверху */}
         {(tab === 'month' || tab === 'funds' || tab === 'entries') && (
           <div className="sticky-head">
-            <Segmented value={tab} options={[['month', 'Месяц'], ['funds', 'Фонды'], ['entries', 'Операции']]} onChange={setTab} />
+            <Segmented value={tab} options={[['month', 'Месяц'], ['funds', 'Фонды'], ['entries', 'Операции']]} onChange={setTab} subtabs />
             {/* Месяц в закреплённой шапке: при прокрутке видно, какой месяц открыт */}
             {(tab === 'month' || tab === 'funds') && <MonthNav ym={ym} onYm={setYm} min={ledger.startYm} max={me.currentYm} />}
           </div>
@@ -278,7 +295,7 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
         </>
       )}
       <nav className="tabs">
-        {([['month', 'Месяц'], ['history', 'Статистика'], ['pots', 'Вклады'], ['base', 'Бюджет'], ['more', 'Ещё']] as [Tab, string][]).map(([id, label]) => {
+        {MAIN_TABS.map(([id, label]) => {
           const active = id === 'month' ? tab === 'month' || tab === 'funds' || tab === 'entries' : tab === id;
           return <button key={id} className={active ? 'active' : ''} onClick={() => (id === 'month' ? !active && setTab(monthSub) : setTab(id))}>{label}</button>;
         })}

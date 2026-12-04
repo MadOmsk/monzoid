@@ -81,7 +81,7 @@ export function HistoryScreen({ base, startYm, currentYm, isAdmin, currency }: {
       </>
     );
   }
-  const tabs = <Segmented value={view} options={[['totals', 'Капитал'], ['funds', 'Фонды'], ['incomes', 'Доходы'], ['members', 'Люди'], ['tags', 'Теги']]} onChange={setView} />;
+  const tabs = <Segmented value={view} options={[['totals', 'Капитал'], ['funds', 'Фонды'], ['incomes', 'Доходы'], ['members', 'Люди'], ['tags', 'Теги']]} onChange={setView} subtabs />;
   const noMonths = <p className="muted">Здесь появится динамика после закрытия первого месяца.</p>;
 
   return (

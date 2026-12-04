@@ -91,3 +91,55 @@ export function startBackNavigation() {
     start = null;
   }, { passive: true });
 }
+
+const TAB_SWIPE_PX = 70;
+
+/** Есть ли под пальцем то, что само ловит горизонтальное движение: поля, графики, прокрутка вбок. */
+function ownsHorizontalGesture(target: EventTarget | null): boolean {
+  let el = target instanceof Element ? target : null;
+  if (el?.closest('input, textarea, select, [contenteditable="true"], svg, .no-swipe')) return true;
+  for (; el && el !== document.body; el = el.parentElement) {
+    const overflow = getComputedStyle(el).overflowX;
+    if ((overflow === 'auto' || overflow === 'scroll') && el.scrollWidth > el.clientWidth) return true;
+  }
+  return false;
+}
+
+/**
+ * Свайп влево или вправо по экрану переключает вкладку (-1 назад, 1 вперёд).
+ * Не срабатывает у краёв экрана (там свайп «Назад»), на полях, графиках, таблицах с прокруткой вбок
+ * и пока открыт вложенный экран (у него свой шаг назад глубже вкладок).
+ */
+export function useTabSwipe(active: boolean, onSwipe: (dir: -1 | 1, y: number) => void) {
+  const latest = useRef(onSwipe);
+  latest.current = onSwipe;
+  useEffect(() => {
+    if (!active) return;
+    let start: { x: number; y: number } | null = null;
+    const down = (e: TouchEvent) => {
+      const touch = e.touches[0];
+      const nearEdge = touch.clientX <= EDGE_PX || touch.clientX >= window.innerWidth - EDGE_PX;
+      const nested = [...handlers].some((h) => h.depth > 0);
+      start = e.touches.length === 1 && !nearEdge && !nested && !ownsHorizontalGesture(e.target) ? { x: touch.clientX, y: touch.clientY } : null;
+    };
+    const up = (e: TouchEvent) => {
+      if (!start) return;
+      const touch = e.changedTouches[0];
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      const from = start;
+      start = null;
+      // Движение заметно горизонтальное, иначе это прокрутка страницы
+      if (Math.abs(dx) >= TAB_SWIPE_PX && Math.abs(dy) * 2 <= Math.abs(dx)) latest.current(dx < 0 ? 1 : -1, from.y);
+    };
+    const cancel = () => { start = null; };
+    window.addEventListener('touchstart', down, { passive: true });
+    window.addEventListener('touchend', up, { passive: true });
+    window.addEventListener('touchcancel', cancel, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', down);
+      window.removeEventListener('touchend', up);
+      window.removeEventListener('touchcancel', cancel);
+    };
+  }, [active]);
+}
