@@ -3,7 +3,7 @@ import { RemindersBlock, type Reminder } from './reminders';
 import { api, confirmAction, useLoad, withRecalc, type Entry, type Fund, type MarketPrice, type Member, type Pot, type PotQuotes, type Refundable, type Tag } from './api';
 import { FxFields, useFx } from './fx';
 import { leaveForm, useBack, useUnsaved } from './back';
-import { amount as units, numberInput, dayMonth, defaultDate, fundLabel, memberLabel, money, parseMoney, monthShort, shiftYm, signed, symbol } from './format';
+import { amount as units, numberInput, dayMonth, defaultDate, today, fundLabel, memberLabel, money, parseMoney, monthShort, shiftYm, signed, symbol } from './format';
 import { TagPicker } from './tags';
 import { Banner, Button, DateInput, Field, FundTiles, Header, MonthNav, Segmented, Spinner } from './ui';
 
@@ -518,7 +518,8 @@ export function EntryForm({ base, ym, userId, isAdmin, entry, fundId, income, re
   const [amount, setAmount] = useState(entry ? String(Math.abs(entry.amount) / 100) : reminder?.amount ? String(reminder.amount / 100) : '');
   // ASSET: расход по активу без фонда (агентские, нотариус), списывается прямо из свободных
   const [fund, setFund] = useState<number | ''>(entry ? (entry.fundId ?? (entry.potId ? ASSET : '')) : potId ? ASSET : (reminder?.fundId ?? fundId ?? ''));
-  const [date, setDate] = useState(entry?.date ?? reminder?.dueDate ?? defaultDate(ym));
+  // Платёж, оплаченный раньше срока, записывается сегодняшним днём
+  const [date, setDate] = useState(entry?.date ?? (reminder ? (reminder.dueDate > today() ? today() : reminder.dueDate) : defaultDate(ym)));
   const [comment, setComment] = useState(entry?.comment ?? reminder?.comment ?? '');
   const [paidBy, setPaidBy] = useState<number | ''>(entry?.paidBy ?? '');
   const [pot, setPot] = useState<number | ''>(entry?.potId ?? potId ?? '');

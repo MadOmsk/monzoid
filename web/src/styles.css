@@ -463,6 +463,7 @@ tbody th { font-weight: 500; }
 .reminders { display: flex; flex-direction: column; gap: 8px; }
 .reminder.due { background: var(--card); border: 1px dashed var(--accent); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .reminder-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.pay-early { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .reminder-later summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
 .reminder-list { margin-top: 6px; }
 .reminder-list li > button { border: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent); }

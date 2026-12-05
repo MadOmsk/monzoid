@@ -230,7 +230,7 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
     return <EntryForm base={base} ym={ym} userId={me.user.id} isAdmin={isAdmin} entry={overlay.type === 'edit' ? overlay.entry : undefined} fundId={fundFilter} income={tab === 'entries' && entryKind === 'income'} reminder={overlay.type === 'add' ? overlay.reminder : undefined} onClose={closeOverlay} />;
   }
   if (overlay?.type === 'reminder') {
-    return <ReminderForm base={base} reminder={overlay.reminder} onClose={closeOverlay} />;
+    return <ReminderForm base={base} reminder={overlay.reminder} onClose={closeOverlay} onPay={(reminder) => setOverlay({ type: 'add', reminder })} />;
   }
   if (overlay?.type === 'import') {
     return <ImportScreen base={base} isAdmin={isAdmin} batchId={overlay.batchId} onClose={closeOverlay} onChanged={onChanged} />;

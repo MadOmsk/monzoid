@@ -446,6 +446,21 @@ describe('участники', () => {
     expect(takeNotices(ctx.db, later)).toEqual([]);
   });
 
+  it('досрочная оплата: платёж, напоминание о котором ещё не пришло, подтверждается раньше; следующий раз по расписанию', async () => {
+    const ctx = setup();
+    const { base, fund } = await withMember(ctx);
+    const list = async () => (await ctx.call(1, 'GET', `${base}/reminders`)).body;
+    const remindAt = Date.parse('2026-10-24T04:00:00Z');
+    const id = (await ctx.call(1, 'POST', `${base}/reminders`, { comment: 'Садик', amount: k(48_000), fundId: fund('Еда'), dueDate: '2026-10-25', remindAt, repeat: 'month' })).body.id;
+    expect((await list())[0].status).toBe('scheduled');
+    // Оплачен 10-го, за две недели до срока: операция этим днём, следующий раз 25 ноября
+    expect((await ctx.call(1, 'POST', `${base}/entries`, { date: '2026-10-10', kind: 'expense', amount: k(48_000), fundId: fund('Еда'), comment: 'Садик', reminderId: id })).status).toBe(200);
+    const [next] = await list();
+    expect(next).toEqual(expect.objectContaining({ dueDate: '2026-11-25', remindAt: Date.parse('2026-11-24T04:00:00Z'), status: 'scheduled' }));
+    expect(next.id).not.toBe(id);
+    expect(takeNotices(ctx.db, remindAt + 1)).toEqual([]);
+  });
+
   it('повторяющийся платёж: следующий раз после подтверждения и пропуска, по плановой дате и с тем же временем', async () => {
     const ctx = setup();
     const { base, fund } = await withMember(ctx);

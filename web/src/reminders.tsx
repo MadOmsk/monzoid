@@ -161,7 +161,7 @@ function nextDue(period: Period, weekday: number, monthDay: number, time: string
 }
 
 /** Новый платёж или перенос существующего: сначала периодичность, потом день и время, напоминание «за …». */
-export function ReminderForm({ base, reminder, onClose }: { base: string; reminder?: Reminder; onClose: () => void }) {
+export function ReminderForm({ base, reminder, onClose, onPay }: { base: string; reminder?: Reminder; onClose: () => void; onPay?: (r: Reminder) => void }) {
   const { data: funds } = useLoad<Fund[]>(`${base}/funds`);
   // Платёж можно запланировать в валюте вклада: при подтверждении валюта продаётся по курсу на дату
   const currencyPots = (useLoad<Pot[]>(`${base}/pots`).data ?? []).filter((p) => p.kind === 'currency' && (p.units > 0 || p.id === reminder?.potId));
@@ -217,6 +217,17 @@ export function ReminderForm({ base, reminder, onClose }: { base: string; remind
     <div className="screen">
       <Header title={reminder ? 'Платёж' : 'Запланировать платёж'} onBack={onClose} />
       {error && <Banner kind="error">{error}</Banner>}
+      {reminder && onPay && (
+        // Досрочная оплата: операция сегодняшним днём, у повторяющегося следующий раз остаётся по расписанию
+        <div className="pay-early">
+          <Button primary onClick={() => onPay(reminder)}>Оплатить сейчас</Button>
+          <div className="muted small">
+            {reminder.repeat
+              ? `Запишется операция сегодняшним днём, а следующий платёж останется по расписанию: ${scheduleText(reminder)}.`
+              : 'Запишется операция сегодняшним днём, напоминания больше не будет.'}
+          </div>
+        </div>
+      )}
       <Field label="За что">
         <input value={comment} maxLength={300} placeholder="Садик" onChange={(e) => setComment(e.target.value)} />
       </Field>
