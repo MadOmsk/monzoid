@@ -489,6 +489,14 @@ export function openDb(path: string): Db {
     // Вклад в основной валюте, где лежат свободные деньги: вложения и выводы свободные не меняют, остаток входит в них
     db.exec('ALTER TABLE pots ADD COLUMN in_free INTEGER NOT NULL DEFAULT 0');
   }
+  if (!all<{ name: string }>(db, 'PRAGMA table_info(pots)').some((c) => c.name === 'closed_at')) {
+    // Удалённый вклад с историей: остаток 0, из списков скрыт, а прошлые месяцы по-прежнему считаются с его сделками
+    db.exec('ALTER TABLE pots ADD COLUMN closed_at TEXT');
+  }
+  if (!all<{ name: string }>(db, 'PRAGMA table_info(entries)').some((c) => c.name === 'interest_units')) {
+    // Проценты по валютному депозиту: сколько валюты начислено; сумма дохода в основной валюте по курсу на дату
+    db.exec('ALTER TABLE entries ADD COLUMN interest_units REAL');
+  }
   const batchColumns = all<{ name: string }>(db, 'PRAGMA table_info(import_batches)');
   if (!batchColumns.some((c) => c.name === 'draft')) {
     // Черновик проверки выписки сохраняется при каждом изменении; sent_at отмечает отправку в учёт

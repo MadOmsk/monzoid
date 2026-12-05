@@ -154,7 +154,7 @@ export function buildReports(db: Db, ledgerId: number, toYm: string): MonthRepor
     db,
     `SELECT substr(e.date, 1, 7) ym, SUM(e.amount) total, SUM(CASE WHEN e.interest_free = 0 AND p.in_free = 0 THEN e.amount ELSE 0 END) kept
      FROM entries e JOIN pots p ON p.id = e.pot_id
-     WHERE e.ledger_id = ? AND e.kind = 'income' AND p.kind = 'cash' AND e.inactive_at IS NULL GROUP BY ym`,
+     WHERE e.ledger_id = ? AND e.kind = 'income' AND p.kind IN ('cash', 'currency') AND e.inactive_at IS NULL GROUP BY ym`,
     ledgerId,
   );
   const adjustments = all<{ ym: string; total: number }>(

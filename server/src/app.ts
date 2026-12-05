@@ -823,8 +823,8 @@ export function buildApp(options: AppOptions) {
       if (earnedBy !== null && !get(db, 'SELECT 1 x FROM members WHERE ledger_id = ? AND user_id = ? AND inactive_at IS NULL', ctx.ledgerId, earnedBy)) {
         throw new DomainError('Участник не найден', 404);
       }
-      // Доход может быть процентами по депозиту (вклад в основной валюте); не передан = не менять
-      if (body.potId && !get(db, `SELECT 1 x FROM pots WHERE id = ? AND ledger_id = ? AND kind = 'cash'`, body.potId, ctx.ledgerId)) throw new DomainError('Вклад не найден', 404);
+      // Доход может быть процентами по депозиту (вклад в основной валюте или в валюте); не передан = не менять
+      if (body.potId && !get(db, `SELECT 1 x FROM pots WHERE id = ? AND ledger_id = ? AND kind IN ('cash', 'currency')`, body.potId, ctx.ledgerId)) throw new DomainError('Вклад не найден', 404);
       return { ...body, fundId: null, paidBy: null, earnedBy, potId: body.potId, refundOf: null };
     }
     if (body.potId && !get(db, `SELECT 1 x FROM pots WHERE id = ? AND ledger_id = ? AND kind = 'asset'`, body.potId, ctx.ledgerId)) {
@@ -1295,20 +1295,32 @@ export function buildApp(options: AppOptions) {
     const { ledgerId } = access(req);
     const today = new Date().toISOString().slice(0, 10);
     const deposits = new Map(
-      all<{ id: number; rate: number | null; payout: string | null; rateFrom: string | null; payoutFirst: string | null; interestTo: string; inFree: number }>(
+      all<{ id: number; kind: string; rate: number | null; payout: string | null; rateFrom: string | null; payoutFirst: string | null; interestTo: string; inFree: number }>(
         db,
-        `SELECT id, rate, payout, rate_from rateFrom, payout_first payoutFirst, interest_to interestTo, in_free inFree FROM pots WHERE ledger_id = ? AND kind = 'cash'`,
+        `SELECT id, kind, rate, payout, rate_from rateFrom, payout_first payoutFirst, interest_to interestTo, in_free inFree FROM pots WHERE ledger_id = ? AND kind IN ('cash', 'currency')`,
         ledgerId,
       ).map((p) => [p.id, p]),
     );
+    const closed = new Set(all<{ id: number }>(db, 'SELECT id FROM pots WHERE ledger_id = ? AND closed_at IS NOT NULL', ledgerId).map((p) => p.id));
+    // Проценты по месяцам (и во вклад, и в свободные): плашка «Доход» складывает их с изменением курса
+    const earned = new Map<number, { ym: string; amount: number; units: number }[]>();
+    for (const r of all<{ potId: number; ym: string; amount: number; units: number }>(
+      db,
+      `SELECT e.pot_id potId, substr(e.date, 1, 7) ym, SUM(e.amount) amount, SUM(COALESCE(e.interest_units, 0)) units FROM entries e JOIN pots p ON p.id = e.pot_id
+       WHERE e.ledger_id = ? AND e.kind = 'income' AND p.kind IN ('cash', 'currency') AND e.inactive_at IS NULL GROUP BY e.pot_id, ym ORDER BY ym`,
+      ledgerId,
+    )) earned.set(r.potId, [...(earned.get(r.potId) ?? []), { ym: r.ym, amount: r.amount, units: r.units }]);
     // У депозита ставка, выплата и ближайшие проценты: due ждёт подтверждения.
     // Вклады везде идут по убыванию стоимости (без курса по вложенному), при равной в порядке создания
     const worth = (p: { value: number | null; balance: number }) => p.value ?? p.balance;
     return valuePots(db, ledgerId).sort((a, b) => worth(b) - worth(a) || a.id - b.id).map((p) => {
       const d = deposits.get(p.id);
-      if (!d) return p;
+      const extra = { ...(closed.has(p.id) ? { closed: true } : {}), ...(earned.has(p.id) ? { interestByMonth: earned.get(p.id) } : {}) };
+      if (!d) return { ...p, ...extra };
       const inFree = !!d.inFree;
-      return d.rate ? { ...p, inFree, rate: d.rate, payout: d.payout, rateFrom: d.rateFrom, payoutFirst: d.payoutFirst, interestTo: d.interestTo, interest: nextInterest(db, p.id, today) } : { ...p, inFree };
+      return d.rate
+        ? { ...p, ...extra, inFree, rate: d.rate, payout: d.payout, rateFrom: d.rateFrom, payoutFirst: d.payoutFirst, interestTo: d.interestTo, interest: nextInterest(db, p.id, today) }
+        : { ...p, ...extra, inFree };
     });
   });
 
@@ -1317,29 +1329,47 @@ export function buildApp(options: AppOptions) {
     const { ledgerId, userId } = access(req, true);
     const potId = Number((req.params as any).potId);
     // toFree: проценты выплачены в свободные, а не прибавлены к вкладу; по умолчанию как в настройке депозита
-    const body = z.object({ to: Day, amount: Money.optional(), toFree: z.boolean().optional(), skip: z.boolean().default(false), recalc: z.boolean().default(false) }).parse(req.body);
-    const pot = get<{ name: string; kind: string; interestTo: string }>(db, 'SELECT name, kind, interest_to interestTo FROM pots WHERE id = ? AND ledger_id = ?', potId, ledgerId);
-    if (!pot || pot.kind !== 'cash') throw new DomainError('Депозит не найден', 404);
+    // units: у валютного депозита проценты в валюте вклада, в основную валюту они переводятся по курсу Нацбанка на дату выплаты
+    const body = z
+      .object({ to: Day, amount: Money.optional(), units: z.number().finite().optional(), toFree: z.boolean().optional(), skip: z.boolean().default(false), recalc: z.boolean().default(false) })
+      .parse(req.body);
+    const pot = get<{ name: string; kind: string; currency: string; base: string; interestTo: string }>(
+      db,
+      'SELECT p.name, p.kind, p.currency, l.currency base, p.interest_to interestTo FROM pots p JOIN ledgers l ON l.id = p.ledger_id WHERE p.id = ? AND p.ledger_id = ?',
+      potId,
+      ledgerId,
+    );
+    if (!pot || (pot.kind !== 'cash' && pot.kind !== 'currency')) throw new DomainError('Депозит не найден', 404);
     const { due } = nextInterest(db, potId, new Date().toISOString().slice(0, 10));
     if (!due || due.to !== body.to) throw new DomainError('Этот период уже начислен или ещё не закончился. Обнови экран.', 409);
     if (body.skip) {
       run(db, 'UPDATE pots SET interest_skipped = ? WHERE id = ?', due.to, potId);
       return { ok: true };
     }
-    const amount = body.amount ?? due.amount;
+    let amount = body.amount ?? due.amount;
+    let units: number | null = null;
+    if (pot.kind === 'currency') {
+      units = Math.round((body.units ?? due.units ?? 0) * 100) / 100;
+      if (units <= 0) throw new DomainError('Проценты должны быть больше нуля. Если их нет, пропусти период.');
+      if (options.market) await ensureRatesOn(db, options.market, due.to);
+      const rate = rateOn(db, pot.currency, pot.base, due.to) ?? convert(db, 1, pot.currency, pot.base)?.rate;
+      if (!rate) throw new DomainError(`Нет курса ${pot.currency} на ${due.to}, попробуй позже.`, 502);
+      amount = Math.round(units * rate * 100);
+    }
     if (amount <= 0) throw new DomainError('Проценты должны быть больше нуля. Если их нет, пропусти период.');
     assertWritable(db, ledgerId, due.to, body.recalc);
     const id = tx(db, () => {
       const entryId = Number(
         run(
           db,
-          `INSERT INTO entries (ledger_id, date, kind, amount, description, comment, pot_id, interest_free, created_by) VALUES (?, ?, 'income', ?, '', ?, ?, ?, ?)`,
+          `INSERT INTO entries (ledger_id, date, kind, amount, description, comment, pot_id, interest_free, interest_units, created_by) VALUES (?, ?, 'income', ?, '', ?, ?, ?, ?, ?)`,
           ledgerId,
           due.to,
           amount,
-          `Проценты по вкладу «${pot.name}»`,
+          units === null ? `Проценты по вкладу «${pot.name}»` : `Проценты по вкладу «${pot.name}»: ${String(units).replace('.', ',')} ${pot.currency}`,
           potId,
           (body.toFree ?? pot.interestTo === 'free') ? 1 : 0,
+          units,
           userId,
         ).lastInsertRowid,
       );
@@ -1393,7 +1423,7 @@ export function buildApp(options: AppOptions) {
       openingUnits,
     ).lastInsertRowid;
     if (body.rate) {
-      if (kind !== 'cash') throw new DomainError('Ставка бывает только у вклада в основной валюте.');
+      if (kind !== 'cash' && kind !== 'currency') throw new DomainError('Ставка бывает только у вклада в основной валюте или в валюте.');
       saveDeposit(db, Number(id), { rate: body.rate, payout: body.payout as Payout | undefined, rateFrom: body.rateFrom, payoutFirst: body.payoutFirst, interestTo: body.interestTo as InterestTo | undefined });
     }
     if ((kind === 'currency' || kind === 'stock') && options.market) {
@@ -1718,11 +1748,12 @@ export function buildApp(options: AppOptions) {
 
   // Название вклада на суммы не влияет, поэтому меняется в любой момент
   // Пустой вклад (без остатка на старте и без единой записи, даже снятой) удаляется насовсем: ссылок на него нет,
-  // поэтому и в истории изменений он не нужен. Вклад с записями не удаляется, сначала их надо убрать.
+  // поэтому и в истории изменений он не нужен. Вклад с историей и нулевым остатком (у валюты и акций ноль единиц)
+  // закрывается: из списков он пропадает, а прошлые месяцы считаются с его сделками как раньше. Вернуть можно в его карточке.
   app.delete(`${L}/pots/:potId`, async (req) => {
     const { ledgerId } = access(req, true);
     const potId = Number((req.params as any).potId);
-    const pot = get<{ opening: number; units: number }>(db, 'SELECT opening_balance opening, opening_units units FROM pots WHERE id = ? AND ledger_id = ?', potId, ledgerId);
+    const pot = get<{ kind: string; opening: number; units: number }>(db, 'SELECT kind, opening_balance opening, opening_units units FROM pots WHERE id = ? AND ledger_id = ?', potId, ledgerId);
     if (!pot) throw new DomainError('Вклад не найден', 404);
     const used =
       pot.opening !== 0 ||
@@ -1730,9 +1761,22 @@ export function buildApp(options: AppOptions) {
       get(db, 'SELECT 1 x FROM pot_moves WHERE pot_id = ? OR to_pot_id = ? LIMIT 1', potId, potId) ||
       get(db, 'SELECT 1 x FROM entries WHERE pot_id = ? LIMIT 1', potId) ||
       get(db, 'SELECT 1 x FROM asset_values WHERE pot_id = ? LIMIT 1', potId);
-    if (used) throw new DomainError('Удалить можно только пустой вклад: без начального остатка, сделок, оценок и операций.');
-    run(db, 'DELETE FROM pots WHERE id = ?', potId);
-    return { ok: true };
+    if (!used) {
+      run(db, 'DELETE FROM pots WHERE id = ?', potId);
+      return { ok: true, deleted: true };
+    }
+    if (pot.kind === 'asset') throw new DomainError('Актив с историей не удаляется: проданный скрыт в списке сам.');
+    const now = get<{ balance: number; units: number }>(
+      db,
+      `SELECT ? + COALESCE(SUM(amount), 0) balance, ? + COALESCE(SUM(units), 0) units FROM pot_moves WHERE pot_id = ? AND inactive_at IS NULL`,
+      pot.opening,
+      pot.units,
+      potId,
+    )!;
+    const empty = pot.kind === 'cash' ? now.balance === 0 : Math.abs(now.units) < 1e-9;
+    if (!empty) throw new DomainError('Удалить можно только вклад с нулевым остатком: сначала выведи или продай всё.');
+    run(db, `UPDATE pots SET closed_at = datetime('now') WHERE id = ?`, potId);
+    return { ok: true, deleted: false };
   });
 
   app.patch(`${L}/pots/:potId`, async (req) => {
@@ -1746,9 +1790,12 @@ export function buildApp(options: AppOptions) {
         openingUnits: z.number().finite().optional(),
         ...DepositFields,
         inFree: z.boolean().optional(),
+        // false возвращает удалённый вклад с историей в списки
+        closed: z.literal(false).optional(),
         recalc: z.boolean().default(false),
       })
       .parse(req.body);
+    if (body.closed === false) run(db, 'UPDATE pots SET closed_at = NULL WHERE id = ?', potId);
     // Настройки приходят одной формой: сначала все проверки, потом записи, чтобы отказ (409 о пересчёте, занятое имя)
     // не оставил половину изменений
     const startYm = get<{ start_ym: string }>(db, 'SELECT start_ym FROM ledgers WHERE id = ?', ledgerId)!.start_ym;
@@ -1768,7 +1815,7 @@ export function buildApp(options: AppOptions) {
       }
     }
     if (body.rate !== undefined || body.payout !== undefined || body.rateFrom !== undefined || body.payoutFirst !== undefined || body.interestTo !== undefined) {
-      if (pot.kind !== 'cash') throw new DomainError('Ставка бывает только у вклада в основной валюте.');
+      if (pot.kind !== 'cash' && pot.kind !== 'currency') throw new DomainError('Ставка бывает только у вклада в основной валюте или в валюте.');
       saveDeposit(db, potId, { rate: body.rate, payout: body.payout as Payout | undefined, rateFrom: body.rateFrom, payoutFirst: body.payoutFirst, interestTo: body.interestTo as InterestTo | undefined });
     }
     if (body.name !== undefined) run(db, 'UPDATE pots SET name = ? WHERE id = ?', body.name, potId);

@@ -1,5 +1,6 @@
 import { all, get, run, type Db } from './db.js';
 import { DomainError } from './domain.js';
+import { convert } from './market.js';
 
 /**
  * Как часто банк прибавляет проценты к вкладу. Считаются они каждый день с остатка, а прибавляются раз в период,
@@ -43,7 +44,7 @@ export interface DepositInput {
 
 export type InterestTo = 'pot' | 'free';
 
-/** Ставка, выплаты и даты депозита у вклада в основной валюте; не переданное остаётся прежним. */
+/** Ставка, выплаты и даты депозита у вклада в основной валюте или в валюте; не переданное остаётся прежним. */
 export function saveDeposit(db: Db, potId: number, input: DepositInput): void {
   if (input.rate === null) {
     run(db, 'UPDATE pots SET rate = NULL WHERE id = ?', potId);
@@ -74,8 +75,11 @@ export interface InterestPeriod {
   to: string;
   /** Последний посчитанный день: у ежедневного это to, у выплат раз в период день перед выплатой */
   last: string;
-  /** Посчитанные проценты в тиынах; человек может поправить сумму перед начислением */
+  /** Посчитанные проценты в тиынах; человек может поправить сумму перед начислением.
+   * У валютного депозита это пересчёт units по последнему курсу, при начислении берётся курс на дату. */
   amount: number;
+  /** Валютный депозит: проценты в валюте вклада (единицы, два знака); у вклада в основной валюте null */
+  units: number | null;
 }
 
 /**
@@ -94,13 +98,23 @@ export function nextInterest(
   db: Db,
   potId: number,
   today: string,
-): { due: InterestPeriod | null; remind: boolean; next: string | null; expected: number | null } {
-  const pot = get<{ kind: string; rate: number | null; payout: Payout | null; rateFrom: string | null; first: string | null; skipped: string | null; opening: number }>(
+): { due: InterestPeriod | null; remind: boolean; next: string | null; expected: number | null; expectedUnits: number | null } {
+  const pot = get<{ kind: string; currency: string; base: string; rate: number | null; payout: Payout | null; rateFrom: string | null; first: string | null; skipped: string | null; opening: number; openingUnits: number }>(
     db,
-    'SELECT kind, rate, payout, rate_from rateFrom, payout_first first, interest_skipped skipped, opening_balance opening FROM pots WHERE id = ?',
+    `SELECT p.kind, p.currency, l.currency base, p.rate, p.payout, p.rate_from rateFrom, p.payout_first first, p.interest_skipped skipped, p.opening_balance opening, p.opening_units openingUnits
+     FROM pots p JOIN ledgers l ON l.id = p.ledger_id WHERE p.id = ?`,
     potId,
   );
-  if (!pot || pot.kind !== 'cash' || !pot.rate || !pot.payout || !pot.rateFrom) return { due: null, remind: false, next: null, expected: null };
+  const none = { due: null, remind: false, next: null, expected: null, expectedUnits: null };
+  if (!pot || (pot.kind !== 'cash' && pot.kind !== 'currency') || !pot.rate || !pot.payout || !pot.rateFrom) return none;
+  // Валютный депозит считается в сотых валюты по количеству, а в основную валюту переводится по последнему курсу
+  const fx = pot.kind === 'currency';
+  const opening = fx ? Math.round(pot.openingUnits * 100) : pot.opening;
+  const unitRate = fx ? (convert(db, 1, pot.currency, pot.base)?.rate ?? 0) : 1;
+  const count = (from: string, to: string, daily: boolean) => accrue(db, potId, opening, pot.rate!, from, to, daily, fx);
+  const inBase = (raw: number) => (fx ? Math.round(raw * unitRate) : raw);
+  const inUnits = (raw: number) => (fx ? raw / 100 : null);
+  const ahead = (next: string, raw: number) => ({ due: null, remind: false, next, expected: inBase(raw), expectedUnits: inUnits(raw) });
   const confirmed = get<{ date: string | null }>(db, `SELECT MAX(date) date FROM entries WHERE pot_id = ? AND kind = 'income' AND inactive_at IS NULL`, potId)?.date;
   const start = [pot.rateFrom, confirmed, pot.skipped].filter((d): d is string => !!d).sort().at(-1)!;
   const daily = pot.payout === 'day';
@@ -109,15 +123,15 @@ export function nextInterest(
   if (daily) {
     // Начислить можно по вчера включительно, напоминание через месяц после прошлого начисления
     const yesterday = addDays(today, -1);
-    if (start >= yesterday) return { due: null, remind: false, next: addDays(today, 1), expected: null };
+    if (start >= yesterday) return { ...none, next: addDays(today, 1) };
     from = start;
     to = yesterday;
   } else if (pot.payout === 'end') {
     // Срочный: одна выплата в конце срока за дни с открытия (или пропуска) по день перед окончанием
-    if (!pot.first || start >= pot.first) return { due: null, remind: false, next: null, expected: null };
+    if (!pot.first || start >= pot.first) return none;
     from = start;
     to = pot.first;
-    if (to > today) return { due: null, remind: false, next: to, expected: accrue(db, potId, pot.opening, pot.rate, addDays(from, -1), addDays(to, -1), false) };
+    if (to > today) return ahead(to, count(addDays(from, -1), addDays(to, -1), false));
   } else {
     // Выплаты идут от первой (по умолчанию через период после открытия) с шагом периода; первый период может быть короче
     const step = STEP[pot.payout];
@@ -127,12 +141,18 @@ export function nextInterest(
     to = addMonths(first, k * step);
     from = [k === 0 ? pot.rateFrom : addMonths(first, (k - 1) * step), start].sort().at(-1)!;
     // Выплата ещё не наступила: сколько придёт, если остаток до неё не изменится
-    if (to > today) return { due: null, remind: false, next: to, expected: accrue(db, potId, pot.opening, pot.rate, addDays(from, -1), addDays(to, -1), false) };
+    if (to > today) return ahead(to, count(addDays(from, -1), addDays(to, -1), false));
   }
   // У выплат раз в период считаются дни с from по день перед выплатой; accrue считает дни после своего from
   const last = daily ? to : addDays(to, -1);
-  const amount = daily ? accrue(db, potId, pot.opening, pot.rate, from, to, true) : accrue(db, potId, pot.opening, pot.rate, addDays(from, -1), last, false);
-  return { due: { from, to, last, amount }, remind: daily ? addMonths(from, 1) <= today : true, next: daily ? addDays(today, 1) : to, expected: null };
+  const raw = daily ? count(from, to, true) : count(addDays(from, -1), last, false);
+  return {
+    due: { from, to, last, amount: inBase(raw), units: inUnits(raw) },
+    remind: daily ? addMonths(from, 1) <= today : true,
+    next: daily ? addDays(today, 1) : to,
+    expected: null,
+    expectedUnits: null,
+  };
 }
 
 /**
@@ -143,7 +163,7 @@ export function nextInterest(
 export function interestReminders(db: Db, ledgerId: number, today: string): { potId: number; name: string; amount: number; from: string; to: string; last: string }[] {
   const monthStart = `${today.slice(0, 7)}-01`;
   const nextStart = addMonths(monthStart, 1);
-  return all<{ id: number; name: string; payout: Payout | null }>(db, `SELECT id, name, payout FROM pots WHERE ledger_id = ? AND kind = 'cash' AND rate IS NOT NULL ORDER BY id`, ledgerId)
+  return all<{ id: number; name: string; payout: Payout | null }>(db, `SELECT id, name, payout FROM pots WHERE ledger_id = ? AND kind IN ('cash', 'currency') AND rate IS NOT NULL AND closed_at IS NULL ORDER BY id`, ledgerId)
     .flatMap((p) => {
       const { due } = nextInterest(db, p.id, today);
       if (!due) return [];
@@ -160,11 +180,14 @@ export function interestReminders(db: Db, ledgerId: number, today: string): { po
     });
 }
 
-/** Проценты за дни после from по to включительно в тиынах, с пополнениями и снятиями по их датам. */
-function accrue(db: Db, potId: number, opening: number, rate: number, from: string, to: string, daily: boolean): number {
+/**
+ * Проценты за дни после from по to включительно в тиынах, с пополнениями и снятиями по их датам.
+ * units: валютный депозит, всё считается в сотых валюты по количеству, а не по вложенным тенге.
+ */
+function accrue(db: Db, potId: number, opening: number, rate: number, from: string, to: string, daily: boolean, units = false): number {
   // Начисленные проценты приносят проценты с дня выплаты, поэтому считаются положенными накануне; остальные деньги со следующего дня
-  const moves = all<{ date: string; amount: number; entryId: number | null }>(db, 'SELECT date, amount, entry_id entryId FROM pot_moves WHERE pot_id = ? AND inactive_at IS NULL', potId)
-    .map((m) => ({ date: m.entryId ? addDays(m.date, -1) : m.date, amount: m.amount }))
+  const moves = all<{ date: string; amount: number; units: number; entryId: number | null }>(db, 'SELECT date, amount, units, entry_id entryId FROM pot_moves WHERE pot_id = ? AND inactive_at IS NULL', potId)
+    .map((m) => ({ date: m.entryId ? addDays(m.date, -1) : m.date, amount: units ? Math.round(m.units * 100) : m.amount }))
     .sort((x, y) => x.date.localeCompare(y.date));
   let balance = opening + moves.filter((m) => m.date <= from).reduce((s, m) => s + m.amount, 0);
   let i = moves.findIndex((m) => m.date > from);
@@ -185,16 +208,18 @@ function accrue(db: Db, potId: number, opening: number, rate: number, from: stri
  * Вложение следует за доходом: правка, удаление и отмена дохода переносятся сюда.
  */
 export function syncInterest(db: Db, ledgerId: number): void {
-  const incomes = all<{ id: number; potId: number; date: string; amount: number }>(
+  // У валютного депозита во вклад приходит и валюта (interest_units), у вклада в основной валюте количество 0
+  const incomes = all<{ id: number; potId: number; date: string; amount: number; units: number }>(
     db,
-    `SELECT e.id, e.pot_id potId, e.date, e.amount FROM entries e JOIN pots p ON p.id = e.pot_id
-     WHERE e.ledger_id = ? AND e.kind = 'income' AND p.kind = 'cash' AND e.interest_free = 0 AND e.inactive_at IS NULL`,
+    `SELECT e.id, e.pot_id potId, e.date, e.amount, CASE WHEN p.kind = 'currency' THEN COALESCE(e.interest_units, 0) ELSE 0 END units
+     FROM entries e JOIN pots p ON p.id = e.pot_id
+     WHERE e.ledger_id = ? AND e.kind = 'income' AND p.kind IN ('cash', 'currency') AND e.interest_free = 0 AND e.inactive_at IS NULL`,
     ledgerId,
   );
   const wanted = new Map(incomes.map((e) => [e.id, e]));
-  const existing = all<{ id: number; entryId: number; potId: number; date: string; amount: number }>(
+  const existing = all<{ id: number; entryId: number; potId: number; date: string; amount: number; units: number }>(
     db,
-    `SELECT m.id, m.entry_id entryId, m.pot_id potId, m.date, m.amount FROM pot_moves m JOIN pots p ON p.id = m.pot_id
+    `SELECT m.id, m.entry_id entryId, m.pot_id potId, m.date, m.amount, m.units FROM pot_moves m JOIN pots p ON p.id = m.pot_id
      WHERE p.ledger_id = ? AND m.entry_id IS NOT NULL AND m.sale_move_id IS NULL AND m.inactive_at IS NULL`,
     ledgerId,
   );
@@ -202,11 +227,11 @@ export function syncInterest(db: Db, ledgerId: number): void {
     const want = wanted.get(row.entryId);
     wanted.delete(row.entryId);
     if (!want) run(db, `UPDATE pot_moves SET inactive_at = datetime('now') WHERE id = ?`, row.id);
-    else if (want.potId !== row.potId || want.date !== row.date || want.amount !== row.amount) {
-      run(db, 'UPDATE pot_moves SET pot_id = ?, date = ?, amount = ? WHERE id = ?', want.potId, want.date, want.amount, row.id);
+    else if (want.potId !== row.potId || want.date !== row.date || want.amount !== row.amount || want.units !== row.units) {
+      run(db, 'UPDATE pot_moves SET pot_id = ?, date = ?, amount = ?, units = ? WHERE id = ?', want.potId, want.date, want.amount, want.units, row.id);
     }
   }
   for (const e of wanted.values()) {
-    run(db, `INSERT INTO pot_moves (pot_id, date, amount, units, comment, entry_id) VALUES (?, ?, ?, 0, 'Проценты', ?)`, e.potId, e.date, e.amount, e.id);
+    run(db, `INSERT INTO pot_moves (pot_id, date, amount, units, comment, entry_id) VALUES (?, ?, ?, ?, 'Проценты', ?)`, e.potId, e.date, e.amount, e.units, e.id);
   }
 }

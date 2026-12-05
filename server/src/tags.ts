@@ -115,7 +115,7 @@ const SALARY_TAG = /^зп(\s|$)/;
 function incomeRows(db: Db, ledgerId: number): IncomeRow[] {
   return all<Omit<IncomeRow, 'tags'> & { tags: string | null }>(
     db,
-    `SELECT e.id, substr(e.date, 1, 7) ym, e.amount, m.display_name who, e.earned_by earnedBy, CASE WHEN p.kind = 'cash' THEN e.pot_id END potId,
+    `SELECT e.id, substr(e.date, 1, 7) ym, e.amount, m.display_name who, e.earned_by earnedBy, CASE WHEN p.kind IN ('cash', 'currency') THEN e.pot_id END potId,
        (SELECT json_group_array(t.name) FROM entry_tags x JOIN tags t ON t.id = x.tag_id AND t.inactive_at IS NULL WHERE x.entry_id = e.id) tags
      FROM entries e LEFT JOIN members m ON m.ledger_id = e.ledger_id AND m.user_id = e.earned_by LEFT JOIN pots p ON p.id = e.pot_id
      WHERE e.ledger_id = ? AND e.kind = 'income' AND e.inactive_at IS NULL ORDER BY ym`,

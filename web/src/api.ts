@@ -219,7 +219,12 @@ export interface Pot {
   interestTo?: 'pot' | 'free';
   /** Вклад в основной валюте, где лежат свободные деньги: вложения свободные не меняют, остаток входит в них */
   inFree?: boolean;
-  interest?: { due: { from: string; to: string; last: string; amount: number } | null; remind: boolean; next: string | null; expected: number | null };
+  /** Проценты по депозиту. У валютного units и expectedUnits в валюте вклада, amount и expected по последнему курсу */
+  interest?: { due: { from: string; to: string; last: string; amount: number; units: number | null } | null; remind: boolean; next: string | null; expected: number | null; expectedUnits: number | null };
+  /** Начисленные проценты по месяцам (во вклад и в свободные): сумма в основной валюте и у валютного количество */
+  interestByMonth?: { ym: string; amount: number; units: number }[];
+  /** Удалённый вклад с историей: остаток 0, в списках скрыт, прошлые месяцы считаются с ним */
+  closed?: boolean;
 }
 export interface AssetValue {
   id: number;

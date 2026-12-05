@@ -144,15 +144,30 @@ function PotCurrency({ pot }: { pot: Pot }) {
   return <span className="pot-cur" title={pot.currency} aria-hidden>{sign}</span>;
 }
 
+/** Ставка и ближайшие проценты депозита, в основной валюте или в валюте; null у вклада без ставки. */
+function depositFacts(p: Pot): string | null {
+  if (!p.rate) return null;
+  const expected = p.interest?.expectedUnits != null ? `${amount(p.interest.expectedUnits)} ${symbol(p.currency)}` : p.interest?.expected ? money(p.interest.expected) : null;
+  const state = p.interest?.due && p.interest.remind ? 'проценты ждут подтверждения' : p.payout !== 'day' && p.interest?.next ? `${expected ? `≈ ${expected} к ` : 'выплата '}${shortDate(p.interest.next)}` : `начисление ${PAYOUT_WORDS[p.payout ?? 'month']}`;
+  return `Депозит ${amount(p.rate)}% · ${state}`;
+}
+
 function potFacts(p: Pot): string {
   if (p.kind === 'stock') return `${p.ticker} · ${amount(p.units, 4)} шт.${p.price !== null ? ` · ${amount(p.price)} ${symbol(p.currency)}` : ''}`;
-  if (p.kind === 'currency') return `${amount(p.units)} ${symbol(p.currency)}${p.price !== null ? ` · курс ${amount(p.price)}` : ''}`;
+  if (p.kind === 'currency') return depositFacts(p) ?? `${amount(p.units)} ${symbol(p.currency)}${p.price !== null ? ` · курс ${amount(p.price)}` : ''}`;
   if (p.kind === 'asset') return p.units <= 0 ? 'Продан' : p.valuedAt ? `Оценка на ${shortDate(p.valuedAt)}` : 'По уплаченной сумме';
-  if (p.rate) {
-    const state = p.interest?.due && p.interest.remind ? 'проценты ждут подтверждения' : p.payout !== 'day' && p.interest?.next ? `${p.interest.expected ? `≈ ${money(p.interest.expected)} к ` : 'выплата '}${shortDate(p.interest.next)}` : `начисление ${PAYOUT_WORDS[p.payout ?? 'month']}`;
-    return `Депозит ${amount(p.rate)}% · ${state}`;
-  }
-  return 'В основной валюте';
+  return depositFacts(p) ?? 'В основной валюте';
+}
+
+/** Проценты по вкладам после месяца since (весь срок без него): в основной валюте и у одного вклада в его валюте. */
+function interestOf(pots: Pot[], since?: string) {
+  const rows = pots.flatMap((p) => p.interestByMonth ?? []).filter((r) => !since || r.ym > since);
+  return { amount: rows.reduce((s, r) => s + r.amount, 0), units: rows.reduce((s, r) => s + r.units, 0) };
+}
+
+/** Остатка нет: у вклада в основной валюте ноль денег, у валюты и акций ноль единиц. Такой вклад можно удалить. */
+function isEmptyPot(p: Pot): boolean {
+  return p.kind === 'cash' ? p.balance === 0 : Math.abs(p.units) < 1e-9;
 }
 
 /** Вложено и стоимость по вкладам с известной оценкой. */
@@ -185,15 +200,17 @@ function monthSlice(m: MonthReport, tab: Tab) {
  * Изменение стоимости за период без учёта довнесений и выводов: сегодняшняя стоимость против конца месяца
  * N месяцев назад, минус то, что за это время вложили. Купленное внутри периода считается от цены покупки,
  * а не от курса начала периода. Месяц берётся по закрытым отчётам, поэтому «Месяц» это с конца прошлого месяца.
+ * Проценты по депозитам за период входят в доход.
  */
-function periodGains(months: MonthReport[], now: { value: number; invested: number }, current: string | undefined, tab: Tab) {
+function periodGains(months: MonthReport[], now: { value: number; invested: number }, current: string | undefined, tab: Tab, pots: Pot[]) {
   if (!current) return [];
-  return ([['Месяц', 1], ['Полгода', 6], ['Год', 12]] as const).flatMap(([label, back]) => {
+  return ([['Месяц', 1], ['Год', 12]] as const).flatMap(([label, back]) => {
     const then = months.find((m) => m.ym === shiftYm(current, -back));
     if (!then) return [];
     const was = monthSlice(then, tab);
     const added = now.invested - was.invested;
-    const gain = now.value - was.value - added;
+    // Проценты не изменение стоимости, а доход: те, что легли во вклад, уже в added, поэтому прибавляются отдельно
+    const gain = now.value - was.value - added + interestOf(pots, then.ym).amount;
     // Процент от денег, которые работали в периоде: стоимость в начале плюс докупленное, иначе мелкий старт раздувает процент
     const base = was.value + Math.max(0, added);
     return [{ label, since: `конца ${monthShort(then.ym)}`, gain, ratio: base > 0 ? gain / base : null }];
@@ -224,6 +241,7 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
   // Пришли из плашки процентов: вклад уже открыт, запрос больше не нужен
   useEffect(() => { if (openPot) onOpened?.(); }, []);
   const [showSold, setShowSold] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
   const [tab, setTab] = useRemembered<Tab>(`${base}:potsTab`, 'cash');
   // Фильтр по валюте на вкладке «Валюта»: '' значит все
   const [fxFilter, setFxFilter] = useRemembered<string>(`${base}:potsFx`, '');
@@ -235,15 +253,22 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
   if (open?.kind === 'asset') return <AssetDetail base={base} pot={open} isAdmin={isAdmin} userId={userId} ym={currentYm ?? today().slice(0, 7)} onChanged={reload} onBack={() => setOpenId(null)} />;
   if (open) return <PotDetail base={base} pot={open} isAdmin={isAdmin} onChanged={reload} onBack={() => setOpenId(null)} onOpenPot={(id) => { setOpenId(id); window.scrollTo(0, 0); }} />;
 
+  // Удалённые вклады с историей в списках и формах не участвуют; их можно открыть внизу вкладки
+  const closed = data.filter((p) => p.closed);
+  const live = data.filter((p) => !p.closed);
   // Администратору видны все вкладки: на пустой можно завести первый вклад этого вида
-  const present = isAdmin ? TABS : TABS.filter(([t]) => data.some((p) => tabOf(p.kind) === t));
+  const present = isAdmin ? TABS : TABS.filter(([t]) => live.some((p) => tabOf(p.kind) === t));
   const current = present.some(([t]) => t === tab) ? tab : present[0]?.[0] ?? 'currency';
   // Валюты в фильтре по убыванию общей стоимости вкладов в них
-  const fxCurrencies = [...data.filter((p) => p.kind === 'currency').reduce((m, p) => m.set(p.currency, (m.get(p.currency) ?? 0) + (p.value ?? p.balance)), new Map<string, number>())]
+  const fxCurrencies = [...live.filter((p) => p.kind === 'currency').reduce((m, p) => m.set(p.currency, (m.get(p.currency) ?? 0) + (p.value ?? p.balance)), new Map<string, number>())]
     .sort((a, b) => b[1] - a[1])
     .map(([c]) => c);
   const fx = current === 'currency' && fxCurrencies.includes(fxFilter) ? fxFilter : '';
-  const shown = data.filter((p) => tabOf(p.kind) === current && (!fx || p.currency === fx));
+  const shown = live.filter((p) => tabOf(p.kind) === current && (!fx || p.currency === fx));
+  const closedHere = closed.filter((p) => tabOf(p.kind) === current);
+  // Проценты по депозитам вкладки за всё время: входят в доход вместе с изменением курса
+  const interest = interestOf(shown);
+  const deposits = current === 'cash' || current === 'currency';
   // У проданных активов стоимость 0; они не мешают итогу, но и не входят в «вложено» как действующие
   const sum = totals(shown);
   // За день: только вклады с котировкой за два дня; дата самая ранняя из них
@@ -258,11 +283,11 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
   const valueTitle = { currency: 'Стоимость валюты', stock: 'Стоимость акций', cash: 'На депозитах', asset: 'Стоимость активов' }[current];
   return (
     <>
-      {data.length === 0 && <p className="muted">Вкладов пока нет. Их можно завести ниже на каждой вкладке: валюту, акции, активы вроде квартиры и машины или деньги в основной валюте.</p>}
-      {data.length > 0 && shown.length === 0 && <p className="muted">Здесь пока ничего нет, первый можно завести ниже.</p>}
-      {data.filter((p) => p.interest?.due && p.interest.remind).map((p) => (
+      {live.length === 0 && <p className="muted">Вкладов пока нет. Их можно завести ниже на каждой вкладке: валюту, акции, активы вроде квартиры и машины или деньги в основной валюте.</p>}
+      {live.length > 0 && shown.length === 0 && <p className="muted">Здесь пока ничего нет, первый можно завести ниже.</p>}
+      {live.filter((p) => p.interest?.due && p.interest.remind).map((p) => (
         <button key={p.id} type="button" className="banner warn as-button" onClick={() => { setOpenId(p.id); window.scrollTo(0, 0); }}>
-          Проценты по вкладу «{p.name}» за {shortDate(p.interest!.due!.from)} – {shortDate(p.interest!.due!.last)} ждут подтверждения: {money(p.interest!.due!.amount)}
+          Проценты по вкладу «{p.name}» за {shortDate(p.interest!.due!.from)} – {shortDate(p.interest!.due!.last)} ждут подтверждения: {p.interest!.due!.units !== null ? `${amount(p.interest!.due!.units)} ${symbol(p.currency)}` : money(p.interest!.due!.amount)}
         </button>
       ))}
       {present.length > 1 && <div className="sticky-head"><Segmented<Tab> value={current} options={present} onChange={setTab} subtabs /></div>}
@@ -281,8 +306,8 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
             )}
             {current !== 'cash' && <small>{current === 'asset' ? 'уплачено' : 'вложено'} {money(sum.invested)}</small>}
           </div>
-          {/* Проценты по депозитам лежат во вкладе как вложение, поэтому «дохода» к вложенному у них нет */}
-          {current !== 'cash' && <div className="tile full">
+          {/* Доход: изменение курса или котировки плюс проценты по депозитам (у вкладов в основной валюте только проценты) */}
+          <div className="tile full">
             <span>{current === 'asset' ? 'Изменение оценки' : 'Доход'}</span>
             <dl className="period-gains">
               {day && (
@@ -292,7 +317,7 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
                 </div>
               )}
               {/* Итоги по месяцам считаются по всей валюте, поэтому при фильтре по одной валюте их нет */}
-              {(fx ? [] : periodGains(months, sum, currentYm, current)).map((g) => (
+              {(fx ? [] : periodGains(months, sum, currentYm, current, shown)).map((g) => (
                 <div key={g.label}>
                   <dt>{g.label} <span className="muted">с {g.since}</span></dt>
                   <dd className={tone(g.gain)}>{signed(g.gain)}{g.ratio !== null && <span className="muted"> · {percent(g.ratio)}</span>}</dd>
@@ -300,14 +325,15 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
               ))}
               <div>
                 <dt>Всё время <span className="muted">к вложенному</span></dt>
-                <dd className={tone(sum.gain)}>{signed(sum.gain)}{sum.invested > 0 && <span className="muted"> · {percent(sum.ratio)}</span>}</dd>
+                <dd className={tone(sum.gain + interest.amount)}>{signed(sum.gain + interest.amount)}{sum.invested > 0 && <span className="muted"> · {percent((sum.gain + interest.amount) / sum.invested)}</span>}</dd>
               </div>
             </dl>
-          </div>}
+            {deposits && <small>{interest.amount ? <>в том числе проценты {signed(interest.amount)}{fx && interest.units ? ` (${amount(interest.units)} ${symbol(fx)})` : ''}</> : 'процентов пока нет: ставку можно задать в настройках вклада'}</small>}
+          </div>
         </div>
       )}
       {KIND_TITLES.filter(([kind]) => tabOf(kind) === current).map(([kind, title]) => {
-        const all = data.filter((p) => p.kind === kind && (!fx || p.currency === fx));
+        const all = live.filter((p) => p.kind === kind && (!fx || p.currency === fx));
         // Проданные активы стоят 0 и только мешают; их можно показать кнопкой
         const sold = kind === 'asset' ? all.filter((p) => p.units <= 0) : [];
         const group = showSold ? all : all.filter((p) => !sold.includes(p));
@@ -332,7 +358,10 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
             )}
             <ul className="tag-rank">
               {list.pots.map((p) => {
-                const gain = p.value !== null ? p.value - p.balance : 0;
+                // Доход вклада: изменение курса и все проценты по нему
+                const earned = interestOf([p]).amount;
+                const gain = (p.value !== null ? p.value - p.balance : 0) + earned;
+                const deposit = depositFacts(p);
                 const value = p.value !== null ? money(p.value) : 'нет курса';
                 // У валюты сверху количество в её валюте, под ним стоимость в основной
                 const isFx = p.kind === 'currency';
@@ -346,6 +375,8 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
                           <span>{isFx ? (p.price !== null ? `курс ${amount(p.price)}` : '') : potFacts(p)}</span>
                           {isFx && <span className="pot-value">{value}</span>}
                         </div>
+                        {isFx && deposit && <div className="fund-bottom muted"><span>{deposit}</span></div>}
+                        {p.kind === 'cash' && earned !== 0 && <div className="fund-bottom muted"><span>проценты <span className={tone(earned)}>{signed(earned)}</span></span></div>}
                         {p.kind === 'asset' && p.units > 0 && <div className="fund-bottom muted"><span>уплачено {money(p.balance)}</span></div>}
                         {p.kind !== 'cash' && p.kind !== 'asset' && <div className="fund-bottom muted"><span>вложено {money(p.balance)}{p.balance > 0 && <> · <Gain gain={gain} ratio={gain / p.balance} /></>}</span></div>}
                       </div>
@@ -364,9 +395,31 @@ function PotsView({ base, isAdmin, userId, currency, months = [], currentYm, ope
           </section>
         );
       })}
+      {closedHere.length > 0 && (
+        <section className="pot-group">
+          <button type="button" className="link" onClick={() => setShowClosed(!showClosed)}>
+            {showClosed ? 'Скрыть удалённые' : `Удалённые вклады: ${closedHere.length}`}
+          </button>
+          {showClosed && (
+            <ul className="tag-rank">
+              {closedHere.map((p) => (
+                <li key={p.id}>
+                  <button type="button" className="pot-row" onClick={() => { setOpenId(p.id); window.scrollTo(0, 0); }}>
+                    <PotCurrency pot={p} />
+                    <div className="pot-body">
+                      <div className="fund-top"><span className="entry-title muted">{p.name}</span><b className="muted">удалён</b></div>
+                      <div className="fund-bottom muted"><span>остаток 0, история сохранена</span></div>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       {dates.length > 0 && <p className="muted small">Курсы и котировки обновляются раз в день, данные на {dates.map((d) => dayMonth(d)).join(', ')}. Курсы: Нацбанк РК, котировки: Yahoo Finance. Нажми на вклад, чтобы посмотреть котировки за год.</p>}
-      {isAdmin && current === 'stock' && <StockTrade base={base} pots={data} onChanged={reload} />}
-      {isAdmin && current !== 'stock' && <PotTransfer base={base} pots={data} onChanged={reload} />}
+      {isAdmin && current === 'stock' && <StockTrade base={base} pots={live} onChanged={reload} />}
+      {isAdmin && current !== 'stock' && <PotTransfer base={base} pots={live} onChanged={reload} />}
       {isAdmin && <PotsManager key={current} base={base} tab={current} pots={shown} baseCurrency={currency} onChanged={reload} />}
     </>
   );
@@ -378,11 +431,15 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
   // Все вклады: перевод из этого вклада в другой
   const allPots = useLoad<Pot[]>(isAdmin && (pot.kind === 'cash' || pot.kind === 'currency') ? `${base}/pots` : null).data;
   const [period, setPeriod] = useState<Period>('1y');
-  const gain = pot.value !== null ? pot.value - pot.balance : 0;
+  // Доход: изменение курса плюс все проценты по вкладу (и прибавленные к нему, и выплаченные в свободные)
+  const earned = interestOf([pot]);
+  const gain = (pot.value !== null ? pot.value - pot.balance : 0) + earned.amount;
+  const depositable = pot.kind === 'cash' || pot.kind === 'currency';
 
   const from = new Date(Date.now() - PERIOD_DAYS[period] * 86_400_000).toISOString().slice(0, 10);
   const points = data?.points.filter((p) => p.date >= from) ?? [];
-  const buys = data?.moves.filter((m) => m.units > 0 && m.price !== null) ?? [];
+  // Проценты валютного депозита это не покупка: в среднюю цену и на график не идут
+  const buys = data?.moves.filter((m) => m.units > 0 && m.price !== null && !m.linked) ?? [];
   const boughtUnits = buys.reduce((sum, m) => sum + m.units, 0);
   const average = boughtUnits ? buys.reduce((sum, m) => sum + m.price! * m.units, 0) / boughtUnits : null;
   const first = points[0];
@@ -402,7 +459,6 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
       <>
         <Header title="Настройки вклада" onBack={() => setSettings(false)} />
         <PotSettings base={base} pot={pot} onChanged={async () => { await refresh(); setSettings(false); }} />
-        {data && !data.moves.length && pot.balance === 0 && pot.units === 0 && <DeletePot base={base} pot={pot} onDeleted={async () => { onBack(); await onChanged(); }} />}
       </>
     );
   }
@@ -418,12 +474,19 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
           {pot.price !== null && (
             <span>{pot.kind === 'stock' ? `${pot.ticker} · ${amount(pot.price)} ${symbol(pot.currency)} за штуку` : `курс ${amount(pot.price)} ${symbol()} за 1 ${symbol(pot.currency)}`}</span>
           )}
+          {depositFacts(pot) && <span>{depositFacts(pot)}</span>}
         </div>
       ) : (
         <div className="pot-headline">
           <PotCurrency pot={pot} />
           <strong>{money(pot.value ?? pot.balance)}{pot.inFree && <span className="pot-mark">в свободных</span>}</strong>
           <span>{potFacts(pot)}</span>
+        </div>
+      )}
+      {pot.closed && (
+        <div className="banner info stack">
+          <span>Вклад удалён: остаток 0, в списках его нет, а прошлые месяцы считаются с его историей.</span>
+          {isAdmin && <div className="inline-form"><Button small onClick={async () => { await api.patch(`${base}/pots/${pot.id}`, { closed: false }); await onChanged(); }}>Вернуть вклад</Button></div>}
         </div>
       )}
       <div className="tiles">
@@ -433,11 +496,11 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
           <strong className={tone(gain)}>{signed(gain)}</strong>
           {pot.balance > 0 && <small>{percent(gain / pot.balance)} к вложенному</small>}
         </div>
-        {pot.kind === 'cash' && !!data?.moves.some((m) => m.linked && !m.salePotId) && (
+        {depositable && (pot.rate || earned.amount !== 0) && (
           <div className="tile full">
             <span>Проценты всего</span>
-            <strong className="positive">{money(data.moves.filter((m) => m.linked && !m.salePotId).reduce((s, m) => s + m.amount, 0))}</strong>
-            <small>начислены и лежат во вкладе</small>
+            <strong className={tone(earned.amount)}>{pot.kind === 'currency' ? `${amount(earned.units)} ${symbol(pot.currency)}` : money(earned.amount)}</strong>
+            <small>{pot.kind === 'currency' ? `${money(earned.amount)} по курсу на дни начисления · ` : ''}входят в доход</small>
           </div>
         )}
         {average !== null && last && (
@@ -449,7 +512,7 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
         )}
       </div>
 
-      {pot.kind === 'cash' && <Deposit base={base} pot={pot} isAdmin={isAdmin} onChanged={refresh} />}
+      {depositable && <Deposit base={base} pot={pot} isAdmin={isAdmin} onChanged={refresh} />}
       {isAdmin && (
         <button type="button" className="section-link" onClick={() => setSettings(true)}>
           <span>Настройки вклада</span>
@@ -471,7 +534,7 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
                 За период: <span className={tone(last.price - first.price)}>{percent(last.price / first.price - 1)}</span>
                 <span className="muted"> · {amount(first.price)} → {amount(last.price)} {unit}</span>
               </p>
-              <PriceChart points={points} buys={data.moves.filter((m) => m.price !== null && m.date >= from && m.units !== 0)} average={average} unit={unit} period={period} />
+              <PriceChart points={points} buys={data.moves.filter((m) => m.price !== null && m.date >= from && m.units !== 0 && !m.linked)} average={average} unit={unit} period={period} />
             </>
           )}
         </>
@@ -490,6 +553,7 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
           <Deals base={base} pot={pot} moves={data.moves} unit={unit} isAdmin={isAdmin} onOpenPot={onOpenPot} onEdit={setDeal} />
         </>
       )}
+      {isAdmin && !pot.closed && <DeletePot base={base} pot={pot} onDeleted={async () => { onBack(); await onChanged(); }} />}
     </>
   );
 }
@@ -687,7 +751,15 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
       setError((e as Error).message);
     }
   }
+  // Валютный депозит: проценты вписываются в валюте вклада, в основную валюту их переведёт сервер по курсу на дату выплаты
+  const fx = pot.kind === 'currency';
+  const sign = symbol(pot.currency);
   const confirm = () => {
+    if (fx) {
+      const units = sum.trim() ? parseUnits(sum) : due!.units;
+      if (!units || units <= 0) return setError('Проверь сумму процентов.');
+      return run(() => withRecalc((recalc) => api.post(`${base}/pots/${pot.id}/interest`, { to: due!.to, units, toFree: free, recalc })));
+    }
     const value = sum.trim() ? parseMoney(sum) : due!.amount;
     if (!value || value <= 0) return setError('Проверь сумму процентов.');
     return run(() => withRecalc((recalc) => api.post(`${base}/pots/${pot.id}/interest`, { to: due!.to, amount: value, toFree: free, recalc })));
@@ -706,11 +778,11 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
       {due && (
         <div className={`banner ${pot.interest?.remind ? 'warn' : 'info'} stack`}>
           <span>
-            {pot.payout === 'day' ? `Набежало с ${shortDate(due.from)} по ${shortDate(due.to)} включительно` : `Проценты за ${shortDate(due.from)} – ${shortDate(due.last)}, выплата ${shortDate(due.to)}`} по ставке {amount(pot.rate)}%: <b>{money(due.amount)}</b>. Если в банке другая сумма, впиши её.
+            {pot.payout === 'day' ? `Набежало с ${shortDate(due.from)} по ${shortDate(due.to)} включительно` : `Проценты за ${shortDate(due.from)} – ${shortDate(due.last)}, выплата ${shortDate(due.to)}`} по ставке {amount(pot.rate)}%: <b>{fx && due.units !== null ? `${amount(due.units)} ${sign}` : money(due.amount)}</b>{fx && <> (≈ {money(due.amount)})</>}. Если в банке другая сумма, впиши её{fx && ` в ${sign}: в ${symbol()} она пересчитается по курсу Нацбанка на ${shortDate(due.to)}`}.
           </span>
           {isAdmin && (
             <>
-              <input aria-label="Проценты" inputMode="decimal" placeholder={toGroupedInput(due.amount)} value={sum} onChange={(e) => setSum(numberInput(e.target.value))} />
+              <input aria-label="Проценты" inputMode="decimal" placeholder={fx ? `${amount(due.units ?? 0)} ${sign}` : toGroupedInput(due.amount)} value={sum} onChange={(e) => setSum(numberInput(e.target.value))} />
               <select aria-label="Куда идут проценты" value={free ? 'free' : 'pot'} onChange={(e) => setToFree(e.target.value === 'free')}>
                 <option value="pot">Во вклад</option>
                 <option value="free">В свободные средства</option>
@@ -725,7 +797,7 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
       )}
       {expected && (
         <div className="banner info">
-          Ожидается {dayMonth(pot.interest!.next!)}: <b>≈ {money(pot.interest!.expected!)}</b>. Посчитано по нынешнему остатку; пополнения и снятия до выплаты изменят сумму.
+          Ожидается {dayMonth(pot.interest!.next!)}: <b>≈ {fx && pot.interest!.expectedUnits !== null ? `${amount(pot.interest!.expectedUnits)} ${sign}` : money(pot.interest!.expected!)}</b>. Посчитано по нынешнему остатку; пополнения и снятия до выплаты изменят сумму.
         </div>
       )}
     </div>
@@ -741,6 +813,8 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
  */
 function PotSettings({ base, pot, onChanged }: { base: string; pot: Pot; onChanged: () => Promise<void> }) {
   const cash = pot.kind === 'cash';
+  // Депозитом может быть и вклад в основной валюте, и валютный
+  const depositable = cash || pot.kind === 'currency';
   const counted = pot.kind === 'currency' || pot.kind === 'stock';
   const unitLabel = pot.kind === 'stock' ? 'шт.' : symbol(pot.currency);
   // Пустая ставка: обычный вклад, не депозит
@@ -752,13 +826,13 @@ function PotSettings({ base, pot, onChanged }: { base: string; pot: Pot; onChang
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // Экран настроек создаётся заново при каждом открытии, поэтому значения депозита берутся один раз
-  useEffect(() => { if (cash) deposit.load(pot); }, []);
+  useEffect(() => { if (depositable) deposit.load(pot); }, []);
 
   async function save() {
     const body: Record<string, unknown> = {};
     if (!name.trim()) return setError('Укажи название.');
     if (name.trim() !== pot.name) body.name = name.trim();
-    if (cash) {
+    if (depositable) {
       const dep = deposit.body();
       if (typeof dep === 'string') return setError(dep);
       if (dep === null) {
@@ -766,7 +840,7 @@ function PotSettings({ base, pot, onChanged }: { base: string; pot: Pot; onChang
       } else if (dep.rate !== pot.rate || dep.payout !== (pot.payout ?? 'month') || dep.rateFrom !== pot.rateFrom || dep.payoutFirst !== (pot.payoutFirst ?? null) || dep.interestTo !== (pot.interestTo ?? 'pot')) {
         Object.assign(body, dep);
       }
-      if (inFree !== !!pot.inFree) body.inFree = inFree;
+      if (cash && inFree !== !!pot.inFree) body.inFree = inFree;
     }
     const opening = balance.trim() ? parseMoney(balance) : 0;
     if (opening === null || opening < 0) return setError('Проверь начальный остаток.');
@@ -794,7 +868,7 @@ function PotSettings({ base, pot, onChanged }: { base: string; pot: Pot; onChang
       {error && <Banner kind="error">{error}</Banner>}
       {done && <Banner kind="ok">{done}</Banner>}
       <label className="field"><span>Название</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
-      {cash && deposit.fields}
+      {depositable && deposit.fields}
       {cash && (
         <>
           <label className="check-row">
@@ -966,11 +1040,15 @@ function OpeningEditor({ base, pot, onChanged }: { base: string; pot: Pot; onCha
   );
 }
 
-/** Пустой вклад, в котором ни разу ничего не было, можно удалить; сервер ещё раз проверит, что записей нет. */
+/**
+ * Удаление вклада с нулевым остатком. Без истории он удаляется насовсем, с историей скрывается из списков,
+ * а прошлые месяцы считаются как раньше. Пока остаток есть, кнопка серая.
+ */
 function DeletePot({ base, pot, onDeleted }: { base: string; pot: Pot; onDeleted: () => Promise<void> }) {
   const [error, setError] = useState<string | null>(null);
+  const empty = isEmptyPot(pot);
   async function remove() {
-    if (!(await confirmAction(`Удалить пустой вклад «${pot.name}»?`))) return;
+    if (!(await confirmAction(`Удалить вклад «${pot.name}»? История сделок останется в прошлых месяцах, вклад пропадёт из списков.`))) return;
     try {
       await api.del(`${base}/pots/${pot.id}`);
       await onDeleted();
@@ -981,7 +1059,10 @@ function DeletePot({ base, pot, onDeleted }: { base: string; pot: Pot; onDeleted
   return (
     <>
       {error && <Banner kind="error">{error}</Banner>}
-      <button type="button" className="link danger" onClick={remove}>Удалить вклад</button>
+      <div className="pot-delete">
+        <Button danger disabled={!empty} onClick={remove}>Удалить вклад</Button>
+        {!empty && <small className="muted">Удалить можно, когда остаток 0: сначала {pot.kind === 'cash' ? 'забери или переведи все деньги' : 'продай или переведи всё'}.</small>}
+      </div>
     </>
   );
 }
@@ -1015,6 +1096,7 @@ function RenamePot({ base, pot, onChanged }: { base: string; pot: Pot; onChanged
 
 function dealTitle(pot: Pot, m: PotQuotes['moves'][number]): string {
   if (m.pairPotId) return m.amount > 0 ? 'Перевод из вклада' : 'Перевод в другой вклад';
+  if (m.linked && !m.salePotId) return 'Проценты';
   if (m.units > 0) return 'Покупка';
   if (m.units < 0) return 'Продажа';
   if (pot.kind === 'asset') return m.amount > 0 ? 'Вложение' : 'Возврат';
@@ -1476,7 +1558,7 @@ function PotsManager({ base, tab, pots, baseCurrency, onChanged }: { base: strin
     const count = kind !== 'cash' && kind !== 'asset' && openingUnits.trim() ? parseUnits(openingUnits) : 0;
     if (!name.trim()) return setCreateError('Укажи название.');
     if (balance === null || count === null) return setCreateError('Проверь стартовые суммы.');
-    const rate = kind === 'cash' ? deposit.body() : null;
+    const rate = kind === 'cash' || kind === 'currency' ? deposit.body() : null;
     if (typeof rate === 'string') return setCreateError(rate);
     const body = { name, kind, openingBalance: balance, openingUnits: count, ...(kind === 'currency' ? { currency } : {}), ...(kind === 'stock' ? { ticker } : {}), ...(rate ?? {}) };
     try {
@@ -1518,6 +1600,7 @@ function PotsManager({ base, tab, pots, baseCurrency, onChanged }: { base: strin
         <summary>{{ currency: 'Новый вклад в валюте', stock: 'Новые акции', cash: 'Новый депозит', asset: 'Новый актив' }[tab]}</summary>
         <div className="section-body">
           {tab === 'cash' && <p className="muted small">Депозит, накопительный счёт или просто отложенные деньги в основной валюте. Если есть ставка, проценты посчитаются сами и будут ждать подтверждения.</p>}
+          {tab === 'currency' && <p className="muted small">Валютный депозит, счёт или наличные. Если есть ставка, проценты посчитаются в валюте и будут ждать подтверждения.</p>}
           <div className="inline-form wrap">
             <input aria-label="Название вклада" placeholder="Название" value={name} onChange={(e) => setName(e.target.value)} />
             {kind === 'currency' && (
@@ -1535,7 +1618,7 @@ function PotsManager({ base, tab, pots, baseCurrency, onChanged }: { base: strin
               onChange={(e) => setOpeningBalance(numberInput(e.target.value))}
             />
           </div>
-          {kind === 'cash' && deposit.fields}
+          {(kind === 'cash' || kind === 'currency') && deposit.fields}
           <p className="muted small">{kind === 'asset' ? 'Уже имеющийся актив входит в общий итог с первого месяца бюджета и не списывается со свободных средств. Новый заводится без суммы, а потом покупается переводом.' : kind === 'cash' ? 'Сумма, которая уже лежала на старте учёта. Она не списывается со свободных средств, но входит в общий итог.' : `Заполни, только если ${kind === 'stock' ? 'акции были' : 'валюта была'} до начала учёта: «Есть» это сколько у тебя сейчас, «Заплачено» сколько ${symbol()} ты за это отдал, от этого считается доход. Со свободных средств это не списывается. Если будешь покупать в приложении, оставь поля пустыми.`}</p>
           {createError && <Banner kind="error">{createError}</Banner>}
           <Button small onClick={create}>Создать</Button>
