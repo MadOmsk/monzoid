@@ -106,11 +106,11 @@ function ownsHorizontalGesture(target: EventTarget | null): boolean {
 }
 
 /**
- * Свайп влево или вправо по экрану переключает вкладку (-1 назад, 1 вперёд).
+ * Свайп влево или вправо по экрану переключает подвкладку (-1 назад, 1 вперёд).
  * Не срабатывает у краёв экрана (там свайп «Назад»), на полях, графиках, таблицах с прокруткой вбок
  * и пока открыт вложенный экран (у него свой шаг назад глубже вкладок).
  */
-export function useTabSwipe(active: boolean, onSwipe: (dir: -1 | 1, y: number) => void) {
+export function useTabSwipe(active: boolean, onSwipe: (dir: -1 | 1) => void) {
   const latest = useRef(onSwipe);
   latest.current = onSwipe;
   useEffect(() => {
@@ -127,10 +127,9 @@ export function useTabSwipe(active: boolean, onSwipe: (dir: -1 | 1, y: number) =
       const touch = e.changedTouches[0];
       const dx = touch.clientX - start.x;
       const dy = touch.clientY - start.y;
-      const from = start;
       start = null;
       // Движение заметно горизонтальное, иначе это прокрутка страницы
-      if (Math.abs(dx) >= TAB_SWIPE_PX && Math.abs(dy) * 2 <= Math.abs(dx)) latest.current(dx < 0 ? 1 : -1, from.y);
+      if (Math.abs(dx) >= TAB_SWIPE_PX && Math.abs(dy) * 2 <= Math.abs(dx)) latest.current(dx < 0 ? 1 : -1);
     };
     const cancel = () => { start = null; };
     window.addEventListener('touchstart', down, { passive: true });

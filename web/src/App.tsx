@@ -211,20 +211,13 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
     setTabHistory((h) => h.slice(0, -1));
   });
 
-  // Свайп по нижней половине экрана листает нижние вкладки, по верхней подвкладки экрана.
-  // Если у экрана подвкладок нет, верхняя половина тоже листает нижние вкладки
-  useTabSwipe(!overlay && !selecting, (dir, y) => {
-    const subtabs = y < window.innerHeight / 2 ? document.querySelector('.segmented.subtabs') : null;
-    if (subtabs) {
-      const buttons = [...subtabs.querySelectorAll('button')];
-      const at = buttons.findIndex((b) => b.classList.contains('active'));
-      buttons[at + dir]?.click();
-      return;
-    }
-    const main = MAIN_TABS.map(([id]) => id);
-    const at = main.indexOf(tab === 'funds' || tab === 'entries' ? 'month' : tab);
-    const next = main[at + dir];
-    if (next) setTab(next === 'month' ? monthSub : next);
+  // Свайп в любом месте экрана листает подвкладки (верхний переключатель экрана); нижние вкладки свайпом не меняются
+  useTabSwipe(!overlay && !selecting, (dir) => {
+    const subtabs = document.querySelector('.segmented.subtabs');
+    if (!subtabs) return;
+    const buttons = [...subtabs.querySelectorAll('button')];
+    const at = buttons.findIndex((b) => b.classList.contains('active'));
+    buttons[at + dir]?.click();
   });
 
   if (overlay?.type === 'add' || overlay?.type === 'edit') {

@@ -81,7 +81,7 @@ export function DateInput({ value, onChange, min, max, disabled, label, withTime
   );
 }
 
-/** Со свойством subtabs это подвкладки экрана: их переключает свайп по верхней половине экрана. */
+/** Со свойством subtabs это подвкладки экрана: их переключает свайп влево или вправо по экрану. */
 export function Segmented<T extends string>({ value, options, onChange, subtabs }: { value: T; options: [T, string][]; onChange: (v: T) => void; subtabs?: boolean }) {
   return (
     <div className={subtabs ? 'segmented subtabs' : 'segmented'} role="group">
