@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, confirmAction, useLoad, type Summary } from './api';
 import { numberInput, dayMonth, memberLabel, money, parseMoney, toInput, today } from './format';
 import { Banner, Button, DateInput, Field, Header } from './ui';
+import { Select } from './account';
 
 type Settlement = { id: number; userId: number; name: string; date: string; amount: number; comment: string };
 
@@ -66,10 +67,10 @@ export function SettleScreen({ base, ym, isAdmin, onClose }: { base: string; ym:
           <h2>Рассчитаться</h2>
           {debts.length > 1 && (
             <Field label="С кем">
-              <select value={chosen} onChange={(e) => { setUser(e.target.value ? Number(e.target.value) : ''); setAmount(null); }}>
+              <Select value={chosen} onChange={(v: string) => { setUser(v ? Number(v) : ''); setAmount(null); }}>
                 <option value="">Выбери участника</option>
                 {debts.map((d) => <option key={d.userId} value={d.userId}>{memberLabel(d.name)}</option>)}
-              </select>
+              </Select>
             </Field>
           )}
           <Field label="Выплата" hint="Подставлен весь долг. Выплата уменьшает долг и не считается расходом.">

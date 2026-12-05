@@ -344,7 +344,7 @@ tbody th { font-weight: 500; }
 }
 :root[data-design='unlocked'] body { font-family: 'Roboto Flex', system-ui, -apple-system, sans-serif; }
 :root[data-design='unlocked'] h1, :root[data-design='unlocked'] h2 { font-weight: 800; letter-spacing: -.01em; }
-:root[data-design='unlocked'] input, :root[data-design='unlocked'] select, :root[data-design='unlocked'] .fund-current { background: var(--u-field); border-color: transparent; border-radius: 18px; padding: 12px 16px; }
+:root[data-design='unlocked'] input, :root[data-design='unlocked'] select, :root[data-design='unlocked'] .fund-current, :root[data-design='unlocked'] .account-current { background: var(--u-field); border-color: transparent; border-radius: 18px; padding: 12px 16px; }
 :root[data-design='unlocked'] .btn { border-radius: 999px; border-color: transparent; background: var(--u-tonal); color: var(--u-on-tonal); font-weight: 750; padding: 14px 18px; }
 :root[data-design='unlocked'] .btn.primary { background: var(--accent); color: var(--accent-text); }
 :root[data-design='unlocked'] .btn.danger { background: color-mix(in srgb, var(--danger) 16%, var(--card)); color: var(--danger); }
@@ -382,7 +382,7 @@ tbody th { font-weight: 500; }
 :root[data-design='mono'] .entry-list li > button, :root[data-design='mono'] .entry-list .static, :root[data-design='mono'] .fund-list li > button,
 :root[data-design='mono'] .tag-rank li > button, :root[data-design='mono'] .tag-rank .static, :root[data-design='mono'] .rank-row, :root[data-design='mono'] .review-card { border-radius: 0; box-shadow: inset 0 0 0 1.5px var(--m-line); }
 :root[data-design='mono'] .tile > span, :root[data-design='mono'] .tile small, :root[data-design='mono'] .field > span { text-transform: uppercase; letter-spacing: .06em; font-size: 11px; }
-:root[data-design='mono'] input, :root[data-design='mono'] select, :root[data-design='mono'] .fund-current { border-radius: 0; border: 1.5px solid var(--m-line); font-family: inherit; }
+:root[data-design='mono'] input, :root[data-design='mono'] select, :root[data-design='mono'] .fund-current, :root[data-design='mono'] .account-current { border-radius: 0; border: 1.5px solid var(--m-line); font-family: inherit; }
 :root[data-design='mono'] .btn, :root[data-design='mono'] .btn.small { border-radius: 0; border: 2px solid var(--text); text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
 :root[data-design='mono'] .filter-panel { border-radius: 0; box-shadow: inset 0 0 0 1.5px var(--m-line); }
 :root[data-design='journal'] .filter-panel { border-radius: 0; background: transparent; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -417,7 +417,7 @@ tbody th { font-weight: 500; }
 :root[data-design='journal'] .entry-list li > button, :root[data-design='journal'] .entry-list .static, :root[data-design='journal'] .fund-list li > button,
 :root[data-design='journal'] .tag-rank li > button, :root[data-design='journal'] .tag-rank .static, :root[data-design='journal'] .rank-row, :root[data-design='journal'] .review-card { background: transparent; border-radius: 0; border-bottom: 1px solid var(--line); }
 :root[data-design='journal'] .entry-title { font-weight: 700; }
-:root[data-design='journal'] input, :root[data-design='journal'] select, :root[data-design='journal'] .fund-current { background: transparent; border: 0; border-bottom: 1px solid var(--muted); border-radius: 0; padding-left: 0; padding-right: 0; font-family: inherit; }
+:root[data-design='journal'] input, :root[data-design='journal'] select, :root[data-design='journal'] .fund-current, :root[data-design='journal'] .account-current { background: transparent; border: 0; border-bottom: 1px solid var(--muted); border-radius: 0; padding-left: 0; padding-right: 0; font-family: inherit; }
 :root[data-design='journal'] .btn, :root[data-design='journal'] .btn.small { border-radius: 2px; background: transparent; border: 1px solid var(--text); font-weight: 600; }
 :root[data-design='journal'] .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
 :root[data-design='journal'] .btn.danger { border-color: var(--danger); }
@@ -478,7 +478,7 @@ tbody th { font-weight: 500; }
 :root[data-design='soft'] .entry-list li > button, :root[data-design='soft'] .entry-list .static, :root[data-design='soft'] .fund-list li > button,
 :root[data-design='soft'] .tag-rank li > button, :root[data-design='soft'] .tag-rank .static, :root[data-design='soft'] .rank-row, :root[data-design='soft'] .review-card, :root[data-design='soft'] .reminder.due { border-radius: 22px; border-color: transparent; box-shadow: var(--s-shadow); }
 :root[data-design='soft'] .banner { border-left-width: 0; }
-:root[data-design='soft'] input, :root[data-design='soft'] select, :root[data-design='soft'] .fund-current { border-radius: 16px; border-color: transparent; background: color-mix(in srgb, var(--muted) 10%, var(--card)); }
+:root[data-design='soft'] input, :root[data-design='soft'] select, :root[data-design='soft'] .fund-current, :root[data-design='soft'] .account-current { border-radius: 16px; border-color: transparent; background: color-mix(in srgb, var(--muted) 10%, var(--card)); }
 :root[data-design='soft'] .btn { border-radius: 16px; border-color: transparent; background: var(--s-tonal); font-weight: 700; }
 :root[data-design='soft'] .btn.primary { background: var(--accent); color: var(--accent-text); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent); }
 :root[data-design='soft'] .btn.danger { background: color-mix(in srgb, var(--danger) 14%, var(--card)); color: var(--danger); }
@@ -501,7 +501,7 @@ tbody th { font-weight: 500; }
 :root[data-design='compact'] .entry-list li > button, :root[data-design='compact'] .entry-list .static, :root[data-design='compact'] .fund-list li > button,
 :root[data-design='compact'] .tag-rank li > button, :root[data-design='compact'] .tag-rank .static, :root[data-design='compact'] .review-card { border-radius: 6px; padding: 6px 10px; font-size: 14px; }
 :root[data-design='compact'] .entry-list, :root[data-design='compact'] .fund-list { gap: 4px; }
-:root[data-design='compact'] input, :root[data-design='compact'] select, :root[data-design='compact'] .fund-current { padding: 8px 10px; font-size: 15px; border-radius: 6px; }
+:root[data-design='compact'] input, :root[data-design='compact'] select, :root[data-design='compact'] .fund-current, :root[data-design='compact'] .account-current { padding: 8px 10px; font-size: 15px; border-radius: 6px; }
 :root[data-design='compact'] .btn { padding: 9px 12px; border-radius: 6px; font-size: 14px; }
 :root[data-design='compact'] .btn.small { padding: 6px 10px; font-size: 13px; }
 :root[data-design='compact'] .segmented button { padding: 5px 4px; font-size: 13px; }
@@ -535,7 +535,7 @@ tbody th { font-weight: 500; }
 :root[data-design='bank'] .entry-title { font-weight: 600; }
 :root[data-design='bank'] .entry-main b, :root[data-design='bank'] .fund-top b { font-weight: 800; }
 :root[data-design='bank'] .rank-row, :root[data-design='bank'] .review-card { border-radius: 20px; box-shadow: var(--b-shadow); }
-:root[data-design='bank'] input, :root[data-design='bank'] select, :root[data-design='bank'] .fund-current { border-radius: 14px; border-color: transparent; background: var(--b-field); }
+:root[data-design='bank'] input, :root[data-design='bank'] select, :root[data-design='bank'] .fund-current, :root[data-design='bank'] .account-current { border-radius: 14px; border-color: transparent; background: var(--b-field); }
 :root[data-design='bank'] .btn { border-radius: 16px; border-color: transparent; background: var(--b-tonal); color: var(--link); font-weight: 700; padding: 14px 16px; }
 :root[data-design='bank'] .btn.primary { background: var(--accent); color: var(--accent-text); }
 :root[data-design='bank'] .btn.danger { background: color-mix(in srgb, var(--danger) 12%, var(--card)); color: var(--danger); }
@@ -614,3 +614,46 @@ tr.open-month th, tr.open-month td { opacity: .55; }
 :root .compact-table.money-split td { font-size: 12px; padding-left: 4px; }
 :root .compact-table.money-split td .cell-delta { font-size: 11.5px; }
 :root .compact-table.money-split thead small { white-space: normal; }
+
+/* Выбор счёта как в банковском приложении: поле с выбранным счётом и список снизу */
+.account-current, .account-list button {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; font: inherit; color: var(--text);
+}
+.account-current { padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; min-height: 60px; }
+.account-badge {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  color: #fff; font-size: 19px; font-weight: 700; line-height: 1;
+}
+.account-badge.long { font-size: 11px; letter-spacing: -.02em; }
+.account-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.account-name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.account-text small, .account-balance small { font-size: 13px; }
+.account-balance { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.account-balance small { font-weight: 400; }
+.account-chevron { flex: none; color: var(--muted); font-size: 22px; transform: rotate(90deg); }
+.account-check { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); color: var(--accent-text); font-size: 13px; font-weight: 800; }
+.account-check.on { background: var(--accent); border-color: var(--accent); }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, .45); animation: sheet-fade .15s ease-out; }
+.sheet {
+  width: min(100%, 640px); max-height: 82vh; overflow-y: auto; padding: 8px 12px calc(16px + env(safe-area-inset-bottom));
+  background: var(--bg); color: var(--text); border-radius: 20px 20px 0 0; box-shadow: 0 -8px 28px rgba(0, 0, 0, .3); animation: sheet-up .2s ease-out;
+}
+.sheet-grip { width: 40px; height: 4px; margin: 2px auto 10px; border-radius: 2px; background: var(--line); }
+.sheet-title { font-size: 18px; font-weight: 700; padding: 0 4px 10px; }
+.account-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.account-list button { padding: 12px; background: var(--card); border: 1px solid transparent; border-radius: 14px; }
+.account-list button.active { border-color: var(--accent); }
+@keyframes sheet-up { from { transform: translateY(40px); opacity: .4; } }
+@keyframes sheet-fade { from { opacity: 0; } }
+:root[data-design='unlocked'] .account-current { background: var(--u-field); border-color: transparent; border-radius: 18px; padding: 12px 16px; }
+:root[data-design='unlocked'] .account-list button { border-radius: 22px; padding: 12px 16px; }
+:root[data-design='unlocked'] .sheet { border-radius: 28px 28px 0 0; }
+.account-badge.emoji { background: color-mix(in srgb, var(--muted) 18%, var(--card)); font-size: 20px; }
+.account-current.plain { min-height: 0; padding: 10px 12px; border-radius: 10px; }
+.account-current.plain .account-name { font-weight: 400; }
+.sheet.plain .account-list { gap: 4px; }
+.sheet.plain .account-list button { padding: 12px 14px; }
+.sheet.plain .account-name { font-weight: 500; }
+.account-current:disabled { opacity: .55; }
+:root[data-design='unlocked'] .account-current.plain { border-radius: 18px; padding: 12px 16px; }
+.account-current > .account-text:first-child .account-name { font-weight: 400; }

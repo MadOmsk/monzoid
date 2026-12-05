@@ -5,6 +5,7 @@ import { EntryForm } from './entries';
 import { FxFields, useFx } from './fx';
 import { numberInput, amount, dayMonth, fundLabel, moneyRounded as money, monthShort, niceTicks, shiftYm, parseMoney, parseUnits, signedRounded as signed, symbol, today, toGroupedInput, toInput, tone } from './format';
 import { Banner, Button, DateInput, Header, Segmented, Spinner, useRemembered } from './ui';
+import { AccountPicker, freeAccount, potAccount, Select } from './account';
 
 const FOREIGN_CURRENCIES = ['USD', 'EUR', 'RUB', 'GBP', 'CNY', 'TRY', 'AED', 'KZT', 'KGS', 'UZS'];
 
@@ -69,20 +70,20 @@ function useDepositForm(optional = false) {
           <p className="muted small">Номинальная ставка из договора, а не эффективная (ГЭСВ): эффективная уже включает капитализацию, и проценты по ней посчитаются завышенными.</p>
           <label className="field">
             <span>Начисление процентов</span>
-            <select value={payout} onChange={(e) => setPayout(e.target.value as Payout)}>
+            <Select value={payout} onChange={(v: string) => setPayout(v as Payout)}>
               <option value="day">Каждый день</option>
               <option value="month">Раз в месяц</option>
               <option value="quarter">Раз в квартал</option>
               <option value="year">Раз в год</option>
               <option value="end">В конце срока</option>
-            </select>
+            </Select>
           </label>
           <label className="field">
             <span>Куда идут проценты</span>
-            <select value={interestTo} onChange={(e) => setInterestTo(e.target.value as 'pot' | 'free')}>
+            <Select value={interestTo} onChange={(v: string) => setInterestTo(v as 'pot' | 'free')}>
               <option value="pot">Во вклад: прибавляются к депозиту</option>
               <option value="free">В свободные: выплата на карту</option>
-            </select>
+            </Select>
           </label>
           <div className="field"><span>Дата открытия: проценты идут со следующего дня</span><DateInput label="Дата открытия" value={from} onChange={setFrom} /></div>
           {payout === 'month' && (
@@ -783,10 +784,10 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
           {isAdmin && (
             <>
               <input aria-label="Проценты" inputMode="decimal" placeholder={fx ? `${amount(due.units ?? 0)} ${sign}` : toGroupedInput(due.amount)} value={sum} onChange={(e) => setSum(numberInput(e.target.value))} />
-              <select aria-label="Куда идут проценты" value={free ? 'free' : 'pot'} onChange={(e) => setToFree(e.target.value === 'free')}>
+              <Select aria-label="Куда идут проценты" value={free ? 'free' : 'pot'} onChange={(v: string) => setToFree(v === 'free')}>
                 <option value="pot">Во вклад</option>
                 <option value="free">В свободные средства</option>
-              </select>
+              </Select>
               <div className="inline-form">
                 <Button small onClick={confirm}>Начислить</Button>
                 <Button small onClick={skip}>Пропустить</Button>
@@ -969,11 +970,7 @@ function PotMove({ base, pot, inline, onChanged }: { base: string; pot: Pot; inl
         {selling && cashPots.length > 0 && (
           <label className="field">
             <span>Куда деньги</span>
-            <select value={toPot} onChange={(e) => setDest(e.target.value ? Number(e.target.value) : '')}>
-              {counted && <option value="">В свободные средства</option>}
-              {cashPots.map((p) => <option key={p.id} value={p.id}>Во вклад «{p.name}»</option>)}
-              {!counted && <option value="">В свободные средства</option>}
-            </select>
+            <AccountPicker label="Куда деньги" value={toPot} options={counted ? [freeAccount(), ...cashPots.map(potAccount)] : [...cashPots.map(potAccount), freeAccount()]} onChange={setDest} />
             <small className="muted">{counted ? (toPot ? 'Деньги придут в этот вклад, свободные средства не изменятся.' : 'Деньги вернутся в свободные средства.') : toPot ? 'Расходы по активу с даты продажи (агентские, комиссии) будут забираться из этого вклада, свободные средства не изменятся.' : 'Деньги вернутся в свободные средства.'}</small>
           </label>
         )}
@@ -1231,10 +1228,10 @@ function DealEditor({ base, pot, move: m, unit, onClose, onChanged }: { base: st
           <div className="inline-form">
             <input aria-label="Цена за одну акцию" inputMode="decimal" value={price} onChange={(e) => setPrice(numberInput(e.target.value, { decimals: 6 }))} />
             {foreign && (
-              <select aria-label="Валюта цены" value={priceIn} onChange={(e) => setPriceIn(e.target.value as 'stock' | 'base')}>
+              <Select aria-label="Валюта цены" value={priceIn} onChange={(v: string) => setPriceIn(v as 'stock' | 'base')}>
                 <option value="stock">{symbol(pot.currency)}</option>
                 <option value="base">{symbol()}</option>
-              </select>
+              </Select>
             )}
           </div>
           <small className="muted">{stockSumHint(count, price, priceIn, foreign, pot.currency)}</small>
@@ -1248,10 +1245,7 @@ function DealEditor({ base, pot, move: m, unit, onClose, onChanged }: { base: st
       {sale && cashPots.length > 0 && (
         <label className="field">
           <span>Куда деньги</span>
-          <select value={toPot} onChange={(e) => setToPot(e.target.value ? Number(e.target.value) : '')}>
-            <option value="">В свободные средства</option>
-            {cashPots.map((p) => <option key={p.id} value={p.id}>Во вклад «{p.name}»</option>)}
-          </select>
+          <AccountPicker label="Куда деньги" value={toPot} options={[freeAccount(), ...cashPots.map(potAccount)]} onChange={setToPot} />
           <small className="muted">Во вкладе: сумма продажи минус расходы по активу с даты продажи.</small>
         </label>
       )}
@@ -1418,18 +1412,18 @@ function StockTrade({ base, pots, fixed, inline, onChanged }: { base: string; po
         {done && <Banner kind="ok">{done}</Banner>}
         <p className="muted small">Тикер, количество и цена за одну акцию: в валюте акции или в {symbol()}, если брокер показывает в {symbol()}. Для нового тикера вклад появится сам. Сумма в {symbol()} считается по курсу Нацбанка на дату сделки, а если его нет, по последнему.</p>
         <div className="inline-form wrap">
-          <select aria-label="Сделка" value={side} onChange={(e) => setSide(e.target.value as 'buy' | 'sell')}>
+          <Select aria-label="Сделка" value={side} onChange={(v: string) => setSide(v as 'buy' | 'sell')}>
             <option value="buy">Покупка</option>
             <option value="sell">Продажа</option>
-          </select>
+          </Select>
           {!fixed && <input aria-label="Тикер" placeholder="Тикер: AAPL" autoCapitalize="characters" list="stock-tickers" value={ticker} onChange={(e) => pickTicker(e.target.value)} />}
           {!fixed && <datalist id="stock-tickers">{stocks.map((p) => <option key={p.id} value={p.ticker!}>{p.name}</option>)}</datalist>}
           <input aria-label="Количество" inputMode="decimal" placeholder={side === 'sell' && known ? `Шт., есть ${amount(owned, 4)}` : 'Шт.'} value={units} onChange={(e) => setUnits(numberInput(e.target.value, { decimals: 8 }))} />
           <input aria-label="Цена за штуку" inputMode="decimal" placeholder="Цена за шт." value={price} onChange={(e) => { const text = numberInput(e.target.value, { decimals: 6 }); setPrice(text); setPriceManual(text.trim() !== ''); }} />
-          <select aria-label="Валюта цены" value={priceIn} onChange={(e) => setPriceIn(e.target.value as 'stock' | 'base')}>
+          <Select aria-label="Валюта цены" value={priceIn} onChange={(v: string) => setPriceIn(v as 'stock' | 'base')}>
             <option value="stock">{known ? symbol(known.currency) : 'в валюте акции'}</option>
             <option value="base">{symbol()}</option>
-          </select>
+          </Select>
           <DateInput label="Дата сделки" value={date} onChange={setDate} />
           <Button small onClick={trade}>{side === 'buy' ? 'Купить' : 'Продать'}</Button>
         </div>
@@ -1496,10 +1490,7 @@ function PotTransfer({ base, pots, source, onChanged }: { base: string; pots: Po
   }
 
   const choose = (label: string, value: number | '', set: (v: number | '') => void, except: number | '') => (
-    <select aria-label={label} value={value} onChange={(e) => set(e.target.value ? Number(e.target.value) : '')}>
-      <option value="">{label}</option>
-      {movable.filter((p) => p.id !== except).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-    </select>
+    <AccountPicker label={label} placeholder={label} value={value} options={movable.filter((p) => p.id !== except).map(potAccount)} onChange={set} />
   );
   return (
     <details className="section">
@@ -1586,10 +1577,7 @@ function PotsManager({ base, tab, pots, baseCurrency, onChanged }: { base: strin
           <summary>{tab === 'currency' ? 'Купить или продать валюту' : tab === 'cash' ? 'Положить или забрать' : 'Купить или продать актив'}</summary>
           <div className="section-body">
             <p className="muted small">Покупка забирает деньги из свободных средств, продажа возвращает их туда{tab === 'currency' && ' или во вклад в основной валюте на выбор'}. В доходы и расходы сделка не попадает. То же можно сделать в карточке вклада.{tab === 'currency' && ' Купить на деньги из другого вклада, например от сделок, можно в «Перевести между вкладами».'}</p>
-            <select aria-label="Вклад" value={pot} onChange={(e) => setPot(e.target.value ? Number(e.target.value) : '')}>
-              <option value="">Выбери вклад</option>
-              {pots.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <AccountPicker label="Вклад" value={pot} options={pots.map(potAccount)} onChange={setPot} />
             {selected && (selected.kind === 'stock' && selected.ticker
               ? <StockTrade key={selected.id} inline base={base} pots={[selected]} fixed={selected} onChanged={onChanged} />
               : <PotMove key={selected.id} inline base={base} pot={selected} onChanged={onChanged} />)}
@@ -1604,9 +1592,9 @@ function PotsManager({ base, tab, pots, baseCurrency, onChanged }: { base: strin
           <div className="inline-form wrap">
             <input aria-label="Название вклада" placeholder="Название" value={name} onChange={(e) => setName(e.target.value)} />
             {kind === 'currency' && (
-              <select aria-label="Валюта" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+              <Select aria-label="Валюта" value={currency} onChange={(v: string) => setCurrency(v)}>
                 {FOREIGN_CURRENCIES.filter((c) => c !== baseCurrency).map((c) => <option key={c}>{c}</option>)}
-              </select>
+              </Select>
             )}
             {kind === 'stock' && <input aria-label="Тикер" placeholder="Тикер: AAPL" autoCapitalize="characters" value={ticker} onChange={(e) => setTicker(e.target.value)} />}
             {kind !== 'cash' && kind !== 'asset' && <input aria-label="Сколько уже есть" inputMode="text" placeholder={kind === 'stock' ? 'Есть, шт.' : `Есть, ${symbol(currency)}`} value={openingUnits} onChange={(e) => setOpeningUnits(numberInput(e.target.value, { decimals: 8 }))} />}

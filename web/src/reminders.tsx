@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { api, confirmAction, useLoad, type Fund, type Pot } from './api';
 import { useUnsaved } from './back';
 import { amount as units, numberInput, dayMonth, fundLabel, money, parseMoney, parseUnits, symbol, toInput } from './format';
-import { Banner, Button, DateInput, Field, Header, Segmented } from './ui';
+import { Banner, Button, DateInput, Field, FundTiles, Header, Segmented } from './ui';
+import { AccountPicker, potAccount, Select } from './account';
 
 export interface Reminder {
   id: number;
@@ -233,20 +234,20 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
       </Field>
       {currencyPots.length > 0 && (
         <Field label="Валюта" hint={payPot ? `При подтверждении ${symbol(payPot.currency)} продадутся из вклада «${payPot.name}» по курсу Нацбанка на дату оплаты, расход из фонда будет на ту же сумму в ${symbol()}.` : undefined}>
-          <select value={pot} onChange={(e) => { setPot(e.target.value ? Number(e.target.value) : ''); setAmount(''); }}>
-            <option value="">{symbol()}, основная</option>
-            {currencyPots.map((p) => <option key={p.id} value={p.id}>{symbol(p.currency)} из вклада «{p.name}»</option>)}
-          </select>
+          <AccountPicker
+            label="Валюта"
+            title="Чем платить"
+            value={pot}
+            options={[{ id: '', name: 'Основная валюта', note: 'Расход прямо из фонда', badge: symbol() }, ...currencyPots.map(potAccount)]}
+            onChange={(id) => { setPot(id); setAmount(''); }}
+          />
         </Field>
       )}
       <Field label={payPot ? `Сумма, ${symbol(payPot.currency)}` : 'Сумма'} hint={payPot ? undefined : 'Можно оставить пустой и указать при подтверждении.'}>
         <input inputMode="decimal" value={amount} onChange={(e) => setAmount(numberInput(e.target.value, payPot ? { decimals: 2 } : undefined))} />
       </Field>
       <Field label="Фонд">
-        <select value={fund} onChange={(e) => setFund(e.target.value ? Number(e.target.value) : '')}>
-          <option value="">Выберу при подтверждении</option>
-          {funds?.filter((f) => !f.archived).map((f) => <option key={f.id} value={f.id}>{fundLabel(f.name)}</option>)}
-        </select>
+        <FundTiles base={base} funds={funds?.filter((f) => !f.archived) ?? []} allLabel="Выберу при подтверждении" value={fund} onChange={(id) => setFund(id ?? '')} />
       </Field>
 
       <h2>Когда оплатить</h2>
@@ -257,38 +258,37 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
         )}
         {period === 'week' && (
           <Field label="День недели">
-            <select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))}>
+            <Select value={weekday} onChange={(v: string) => setWeekday(Number(v))}>
               {WEEKDAYS.map(([d, name]) => <option key={d} value={d}>{name}</option>)}
-            </select>
+            </Select>
           </Field>
         )}
         {period === 'month' && (
           <Field label="Число">
-            <select value={monthDay} onChange={(e) => setMonthDay(Number(e.target.value))}>
+            <Select value={monthDay} onChange={(v: string) => setMonthDay(Number(v))}>
               {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d === 31 ? '31 (или последний день)' : d}</option>)}
-            </select>
+            </Select>
           </Field>
         )}
         <Field label="Время"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
       </div>
 
       <h2>Напомнить</h2>
-      <select aria-label="Напомнить" value={mode === 'preset' ? String(before) : mode} onChange={(e) => {
-        const v = e.target.value;
+      <Select aria-label="Напомнить" value={mode === 'preset' ? String(before) : mode} onChange={(v: string) => {
         if (v === 'custom' || v === 'exact') setMode(v);
         else { setMode('preset'); setBefore(Number(v)); }
       }}>
         {BEFORE.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
         <option value="custom">Своё: за …</option>
         {period === 'once' && <option value="exact">В конкретную дату и время</option>}
-      </select>
+      </Select>
       {mode === 'custom' && (
         <div className="inline-form">
           <span>За</span>
           <input aria-label="Сколько" inputMode="numeric" value={customN} onChange={(e) => setCustomN(e.target.value.replace(/\D/g, ''))} />
-          <select aria-label="Единица" value={customUnit} onChange={(e) => setCustomUnit(Number(e.target.value))}>
+          <Select aria-label="Единица" value={customUnit} onChange={(v: string) => setCustomUnit(Number(v))}>
             {UNITS.map(([u, label]) => <option key={u} value={u}>{label}</option>)}
-          </select>
+          </Select>
         </div>
       )}
       {mode === 'exact' && period === 'once' && <DateInput withTime label="Когда напомнить" value={exact} onChange={setExact} />}

@@ -5,6 +5,7 @@ import { numberInput, amount, dayMonth, memberLabel, money, monthName, parseMone
 import { TagPicker } from './tags';
 import { RefundPicker } from './entries';
 import { Banner, Button, FundTiles, Header, Segmented, Spinner } from './ui';
+import { Select } from './account';
 
 type Action = 'expense' | 'income' | 'settlement' | 'skip' | 'merge';
 
@@ -478,7 +479,7 @@ function EditCard({ base, row, draft, funds, members, tagOptions, incomeOptions,
         <>
           {draft.parts.map((part, i) => (
             <div className="part" key={i}>
-              <FundTiles collapsible funds={funds} value={part.fundId} onChange={(id) => setPart(i, { fundId: id ?? '' })} />
+              <FundTiles base={base} ym={row.date.slice(0, 7)} funds={funds} value={part.fundId} onChange={(id) => setPart(i, { fundId: id ?? '' })} />
               {draft.parts.length > 1 && (
                 <div className="part-line">
                   <input aria-label="Сумма части" inputMode="decimal" value={part.amount} onChange={(e) => setAmount(i, numberInput(e.target.value))} />
@@ -507,16 +508,16 @@ function EditCard({ base, row, draft, funds, members, tagOptions, incomeOptions,
         </>
       )}
       {!foreign && draft.action !== 'skip' && mergeOptions.length > 0 && (
-        <select className="merge-pick" aria-label="Объединить с другой операцией" value="" onChange={(e) => e.target.value && onChange({ action: 'merge', mergeInto: Number(e.target.value) })}>
+        <Select className="merge-pick" aria-label="Объединить с другой операцией" value="" onChange={(v: string) => v && onChange({ action: 'merge', mergeInto: Number(v) })}>
           <option value="">Объединить с другой операцией…</option>
           {mergeOptions.map((r) => <option key={r.id} value={r.id}>{dayMonth(r.date)} · {r.details || r.op} · {signed(r.amount)}</option>)}
-        </select>
+        </Select>
       )}
       {draft.action === 'income' && (
         <>
           {incomeOptions.length > 0 && (
-            <select aria-label="Категория дохода" value={incomeOptions.find((o) => draft.tags.includes(o.tag) && (o.earnedBy === null || o.earnedBy === draft.earnedBy))?.category ?? ''} onChange={(e) => {
-              const option = incomeOptions.find((o) => o.category === e.target.value);
+            <Select aria-label="Категория дохода" value={incomeOptions.find((o) => draft.tags.includes(o.tag) && (o.earnedBy === null || o.earnedBy === draft.earnedBy))?.category ?? ''} onChange={(v: string) => {
+              const option = incomeOptions.find((o) => o.category === v);
               // Категория это её тег; теги других категорий снимаются, зарплата заодно ставит, чей доход
               const others = new Set(incomeOptions.map((o) => o.tag));
               const tags = draft.tags.filter((t) => !others.has(t));
@@ -524,21 +525,21 @@ function EditCard({ base, row, draft, funds, members, tagOptions, incomeOptions,
             }}>
               <option value="">Категория дохода</option>
               {incomeOptions.map((o) => <option key={o.category} value={o.category}>{o.category}</option>)}
-            </select>
+            </Select>
           )}
-          <select aria-label="Чей доход" value={draft.earnedBy} onChange={(e) => onChange({ earnedBy: e.target.value ? Number(e.target.value) : '' })}>
+          <Select aria-label="Чей доход" value={draft.earnedBy} onChange={(v: string) => onChange({ earnedBy: v ? Number(v) : '' })}>
             <option value="">Чей доход: не указан</option>
             {members.map((m) => <option key={m.userId} value={m.userId}>{memberLabel(m.name)}</option>)}
-          </select>
+          </Select>
           <input aria-label="Комментарий" placeholder="Источник дохода" value={draft.comment} onChange={(e) => onChange({ comment: e.target.value })} />
           <TagPicker compact value={draft.tags} options={[...(row.tagHints ?? []), ...tagOptions]} onChange={(tags) => onChange({ tags })} />
         </>
       )}
       {draft.action === 'settlement' && (
-        <select aria-label="Участник" value={draft.userId} onChange={(e) => onChange({ userId: e.target.value ? Number(e.target.value) : '' })}>
+        <Select aria-label="Участник" value={draft.userId} onChange={(v: string) => onChange({ userId: v ? Number(v) : '' })}>
           <option value="">Кому выплата</option>
           {members.map((m) => <option key={m.userId} value={m.userId}>{memberLabel(m.name)}</option>)}
-        </select>
+        </Select>
       )}
     </li>
   );

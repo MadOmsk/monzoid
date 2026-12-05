@@ -13,6 +13,7 @@ import { MoreScreen } from './more';
 import { PotsScreen } from './pots';
 import { Bell, markSeen, NoticesScreen, readSeen, type Notice } from './notices';
 import { activeTheme, applyTheme, onSystemThemeChange } from './themes';
+import { Select } from './account';
 
 type Tab = 'month' | 'funds' | 'entries' | 'history' | 'pots' | 'base' | 'more';
 type Overlay = { type: 'add'; reminder?: Reminder } | { type: 'reminder'; reminder?: Reminder } | { type: 'edit'; entry: any } | { type: 'import'; batchId?: number } | { type: 'plan' } | { type: 'settle' } | { type: 'notices' } | null;
@@ -121,9 +122,9 @@ export function NewLedger({ currentYm, inviteError, onCreated, onCancel }: { cur
       {error && <Banner kind="error">{error}</Banner>}
       <Field label="Название"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Основная валюта" hint="Выбирается один раз: пересчёта бюджета в другую валюту пока нет.">
-        <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
+        <Select value={currency} onChange={(v: string) => setCurrency(v)}>
           {BASE_CURRENCIES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-        </select>
+        </Select>
       </Field>
       <Field label="С какого месяца вести учёт"><input type="month" value={startYm} max={currentYm} onChange={(e) => setStartYm(e.target.value)} /></Field>
       <Field label="Личные фонды, через запятую" hint="Необязательно. Например: Иван, Анна"><input value={people} onChange={(e) => setPeople(e.target.value)} /></Field>

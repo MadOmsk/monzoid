@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, confirmAction, useLoad, withRecalc, type Fund } from './api';
 import { useBack } from './back';
 import { dayMonth, fundLabel, money, numberInput, parseMoney, signed, today } from './format';
-import { Banner, Button, DateInput, Field, Segmented, Spinner } from './ui';
+import { Banner, Button, DateInput, Field, FundTiles, Segmented, Spinner } from './ui';
 
 interface Preview {
   name: string;
@@ -60,13 +60,9 @@ export function ArchiveFund({ base, fund, funds, onDone, onBack }: { base: strin
     }
   }
 
-  const fundOptions = others.map((f) => <option key={f.id} value={f.id}>{fundLabel(f.name)}</option>);
   const balanceSelect = data.balance !== 0 && (
     <Field label={data.balance > 0 ? 'Остаток отдать' : 'Перерасход покрыть из'}>
-      <select value={balanceTo} onChange={(e) => setBalanceTo(e.target.value)}>
-        <option value={FREE}>Свободные средства</option>
-        {fundOptions}
-      </select>
+      <FundTiles base={base} funds={others} allLabel="Свободные средства" value={balanceTo === FREE ? '' : Number(balanceTo)} onChange={(id) => setBalanceTo(id === null ? FREE : String(id))} />
     </Field>
   );
 
@@ -105,10 +101,7 @@ export function ArchiveFund({ base, fund, funds, onDone, onBack }: { base: strin
             <>
               <p className="muted small">Все операции, планы по месяцам и стартовый остаток переезжают в выбранный фонд. Свободные средства не меняются ни в одном месяце, меняются только остатки двух фондов.</p>
               <Field label="Куда">
-                <select value={target} onChange={(e) => setTarget(e.target.value ? Number(e.target.value) : '')}>
-                  <option value="">Выбери фонд</option>
-                  {fundOptions}
-                </select>
+                <FundTiles base={base} funds={others} value={target} onChange={(id) => setTarget(id ?? '')} />
               </Field>
             </>
           )}
@@ -116,10 +109,7 @@ export function ArchiveFund({ base, fund, funds, onDone, onBack }: { base: strin
             <>
               <p className="muted small">У каждой операции свой фонд. План месяца переезжает вслед за операциями, поэтому остатки фондов-получателей не меняются. Что останется в фонде, переносится отдельно.</p>
               <Field label="Фонд по умолчанию">
-                <select value={target} onChange={(e) => setTarget(e.target.value ? Number(e.target.value) : '')}>
-                  <option value="">Выбери фонд</option>
-                  {fundOptions}
-                </select>
+                <FundTiles base={base} funds={others} value={target} onChange={(id) => setTarget(id ?? '')} />
               </Field>
               {balanceSelect}
               <ul className="simple-list archive-entries">
@@ -129,15 +119,12 @@ export function ArchiveFund({ base, fund, funds, onDone, onBack }: { base: strin
                       {e.comment || e.description || '—'}
                       <small className="muted"> · {dayMonth(e.date, true)} · {money(e.amount)}</small>
                     </span>
-                    <select aria-label={`Фонд для операции ${e.comment}`} value={assign[e.id] ?? ''} onChange={(ev) => {
+                    <FundTiles base={base} funds={others} allLabel="как по умолчанию" value={assign[e.id] ?? ''} onChange={(id) => {
                       const next = { ...assign };
-                      if (ev.target.value) next[e.id] = Number(ev.target.value);
+                      if (id !== null) next[e.id] = id;
                       else delete next[e.id];
                       setAssign(next);
-                    }}>
-                      <option value="">как по умолчанию</option>
-                      {fundOptions}
-                    </select>
+                    }} />
                   </li>
                 ))}
               </ul>
@@ -186,11 +173,8 @@ export function TransfersView({ base }: { base: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const active = funds?.filter((f) => !f.archived) ?? [];
   const side = (id: number | null, name: string | null) => (id === null ? 'Свободные' : fundLabel(name ?? '?'));
-  const options = (
-    <>
-      <option value={FREE}>Свободные средства</option>
-      {active.map((f) => <option key={f.id} value={f.id}>{fundLabel(f.name)}</option>)}
-    </>
+  const pick = (value: string, set: (v: string) => void) => (
+    <FundTiles base={base} ym={date.slice(0, 7) || undefined} funds={active} allLabel="Свободные средства" value={value === FREE ? '' : Number(value)} onChange={(id) => set(id === null ? FREE : String(id))} />
   );
 
   async function add() {
@@ -223,9 +207,9 @@ export function TransfersView({ base }: { base: string }) {
     <>
       <p className="muted small">Перенос перекладывает накопленное между фондами или между фондом и свободными средствами. «Деньги» не меняются, план и траты тоже.</p>
       {message && <Banner kind="error">{message}</Banner>}
-      <div className="range-row">
-        <Field label="Откуда"><select value={from} onChange={(e) => setFrom(e.target.value)}>{options}</select></Field>
-        <Field label="Куда"><select value={to} onChange={(e) => setTo(e.target.value)}>{options}</select></Field>
+      <div className="stack">
+        <div className="field"><span>Откуда</span>{pick(from, setFrom)}</div>
+        <div className="field"><span>Куда</span>{pick(to, setTo)}</div>
       </div>
       <div className="range-row">
         <Field label="Сумма"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(numberInput(e.target.value))} /></Field>

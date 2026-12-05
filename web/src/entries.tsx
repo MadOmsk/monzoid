@@ -6,6 +6,7 @@ import { leaveForm, useBack, useUnsaved } from './back';
 import { amount as units, numberInput, dayMonth, defaultDate, today, fundLabel, memberLabel, money, parseMoney, monthShort, shiftYm, signed, symbol } from './format';
 import { TagPicker } from './tags';
 import { Banner, Button, DateInput, Field, FundTiles, Header, MonthNav, Segmented, Spinner } from './ui';
+import { AccountPicker, potAccount, Select } from './account';
 
 /** Период списка операций: месяц из навигации, конкретный день, выбранный диапазон месяцев или всё время. */
 export interface EntryPeriod {
@@ -298,25 +299,25 @@ export function EntriesScreen({ base, ym, onYm, period, onPeriod, kind, onKind, 
             </div>
           )}
           <Segmented value={kind} options={[['expense', 'Расходы'], ['income', 'Доходы'], ['all', 'Все']]} onChange={onKind} />
-          {kind !== 'income' && <FundTiles collapsible funds={(funds ?? []).filter((f) => !f.archived || f.id === fundId)} value={fundId} allLabel="Все фонды" onChange={onFund} />}
+          {kind !== 'income' && <FundTiles base={base} ym={ym} funds={(funds ?? []).filter((f) => !f.archived || f.id === fundId)} value={fundId} allLabel="Все фонды" onChange={onFund} />}
           {kind === 'income' && sourceList.length > 0 && (
-            <select aria-label="Источник дохода" value={source ?? ''} onChange={(e) => setSource(e.target.value || null)}>
+            <Select aria-label="Источник дохода" value={source ?? ''} onChange={(v: string) => setSource(v || null)}>
               <option value="">Все источники</option>
               {sourceList.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
+            </Select>
           )}
           {kind === 'expense' && !!members?.length && (
-            <select aria-label="Кто платил" value={paidBy ?? ''} onChange={(e) => setPaidBy(e.target.value === '' ? null : e.target.value === 'base' ? 'base' : Number(e.target.value))}>
+            <Select aria-label="Кто платил" value={paidBy ?? ''} onChange={(v: string) => setPaidBy(v === '' ? null : v === 'base' ? 'base' : Number(v))}>
               <option value="">Кто платил: все</option>
               <option value="base">Из общих денег</option>
               {members.map((m) => <option key={m.userId} value={m.userId}>{memberLabel(m.name)}</option>)}
-            </select>
+            </Select>
           )}
           {!!tags?.length && (
-            <select aria-label="Фильтр по тегу" value={tagId ?? ''} onChange={(e) => setTagId(e.target.value ? Number(e.target.value) : null)}>
+            <Select aria-label="Фильтр по тегу" value={tagId ?? ''} onChange={(v: string) => setTagId(v ? Number(v) : null)}>
               <option value="">Все теги</option>
               {tags.map((t) => <option key={t.id} value={t.id}>#{t.name}</option>)}
-            </select>
+            </Select>
           )}
           <Button small onClick={() => setFiltersOpen(false)}>Готово</Button>
         </div>
@@ -445,7 +446,7 @@ function BulkEditor({ base, entries, count, ids, funds, tags, onClose, onDone }:
       )}
       <div className="field">
         <span>Фонд</span>
-        <FundTiles collapsible funds={funds} value={fund} allLabel="Не менять" onChange={setFund} />
+        <FundTiles base={base} funds={funds} value={fund} allLabel="Не менять" onChange={setFund} />
         {hasIncome && fund !== null && <small className="muted">У доходов фонда нет, они останутся как есть.</small>}
       </div>
       <label className="check-row">
@@ -492,13 +493,13 @@ export function RefundPicker({ base, value, fundId, exceptId, onChange }: {
     <div className="field">
       <span>К какой покупке</span>
       <input type="search" aria-label="Найти покупку" placeholder="Найти покупку: магазин, сумма" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <select aria-label="Покупка" value={value} onChange={(e) => {
-        const id = e.target.value ? Number(e.target.value) : '';
+      <Select aria-label="Покупка" value={value} onChange={(v: string) => {
+        const id = v ? Number(v) : '';
         onChange(id, data?.find((r) => r.id === id));
       }}>
         <option value="">Без привязки</option>
         {data?.map((r) => <option key={r.id} value={r.id}>{label(r)}</option>)}
-      </select>
+      </Select>
       <small className="muted">{data && !data.length ? 'Подходящих покупок нет.' : 'Возврат погасит покупку: в списке будет видно, что она возвращена.'}</small>
     </div>
   );
@@ -658,15 +659,15 @@ export function EntryForm({ base, ym, userId, isAdmin, entry, fundId, income, re
       {kind !== 'income' && (
         <div className="field">
           <span>Фонд</span>
-          <FundTiles collapsible funds={[...(funds?.filter((f) => !f.archived || f.id === entry?.fundId) ?? []), ...(assets.length ? [{ id: ASSET, name: 'Актив' }] : [])]} value={fund} onChange={(id) => setFund(id ?? '')} />
+          <FundTiles funds={[...(funds?.filter((f) => !f.archived || f.id === entry?.fundId) ?? []), ...(assets.length ? [{ id: ASSET, name: 'Актив' }] : [])]} value={fund} base={base} ym={date.slice(0, 7)} onChange={(id) => setFund(id ?? '')} />
         </div>
       )}
       {kind !== 'income' && fund === ASSET && (
         <Field label="Актив" hint="Расход по активу: агентские, нотариус, регистрация. Идёт не из фонда, а прямо из свободных; на стоимость актива не влияет, виден на экране актива. Если актив продан с деньгами во вклад, расходы с даты продажи забираются из этого вклада.">
-          <select value={pot} onChange={(e) => setPot(e.target.value ? Number(e.target.value) : '')}>
+          <Select value={pot} onChange={(v: string) => setPot(v ? Number(v) : '')}>
             <option value="">Выбери актив</option>
             {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
+          </Select>
         </Field>
       )}
       {kind !== 'income' && fund === ASSET && proceedsPot && sale && (
@@ -696,10 +697,7 @@ export function EntryForm({ base, ym, userId, isAdmin, entry, fundId, income, re
       {selling && (
         <>
           <Field label="Вклад">
-            <select value={fromPot} onChange={(e) => setFromPot(e.target.value ? Number(e.target.value) : '')}>
-              <option value="">Выбери вклад</option>
-              {currencyPots.map((p) => <option key={p.id} value={p.id}>{p.name} · есть {units(p.units)} {symbol(p.currency)}</option>)}
-            </select>
+            <AccountPicker label="Вклад" title="Из какого вклада" value={fromPot} options={currencyPots.map(potAccount)} onChange={setFromPot} />
           </Field>
           {payPot && <FxFields fx={fx} currency={payPot.currency} unitsLabel="Потрачено" />}
           {payPot && <p className="muted small">Деньги от продажи придут в свободные, а расход заберёт столько же из фонда.</p>}
@@ -726,10 +724,10 @@ export function EntryForm({ base, ym, userId, isAdmin, entry, fundId, income, re
       <fieldset className="plain" disabled={!unlocked}>
       {kind === 'income' && (
         <Field label="Чей доход">
-          <select value={earnedBy} onChange={(e) => setEarnedBy(e.target.value ? Number(e.target.value) : '')}>
+          <Select value={earnedBy} onChange={(v: string) => setEarnedBy(v ? Number(v) : '')}>
             <option value="">Не указан</option>
             {members?.map((m) => <option key={m.userId} value={m.userId}>{memberLabel(m.name)}</option>)}
-          </select>
+          </Select>
         </Field>
       )}
       <div className="field">
@@ -738,10 +736,10 @@ export function EntryForm({ base, ym, userId, isAdmin, entry, fundId, income, re
       </div>
       {isAdmin && kind !== 'income' && (
         <Field label="Кто платил" hint="Если своими деньгами платил участник, бюджет будет должен ему эту сумму.">
-          <select value={paidBy} onChange={(e) => setPaidBy(e.target.value ? Number(e.target.value) : '')}>
+          <Select value={paidBy} onChange={(v: string) => setPaidBy(v ? Number(v) : '')}>
             <option value="">Общие деньги</option>
             {members?.map((m) => <option key={m.userId} value={m.userId}>{memberLabel(m.name)}</option>)}
-          </select>
+          </Select>
         </Field>
       )}
       </fieldset>

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { fundLabel, longDate, monthName, shiftYm } from './format';
+import { longDate, monthName, shiftYm } from './format';
+import { fundOption, Picker, useFundBalances } from './account';
 
 export function Spinner() {
   return <div className="spinner" role="status">Загрузка…</div>;
@@ -93,39 +94,34 @@ export function Segmented<T extends string>({ value, options, onChange, subtabs 
   );
 }
 
-/** Выбор фонда плитками. Со свойством collapsible сетка раскрывается по нажатию и закрывается после выбора. */
-export function FundTiles({ funds, value, placeholder, allLabel, collapsible, onChange }: {
+/**
+ * Выбор фонда списком снизу, как счёт в банковском приложении. С base у каждого фонда виден
+ * остаток плана за месяц ym (по умолчанию текущий) и сколько всего в фонде.
+ */
+export function FundTiles({ funds, value, placeholder, allLabel, base, ym, onChange }: {
   funds: { id: number; name: string }[];
   value: number | '' | null;
   placeholder?: string;
   allLabel?: string;
+  /** Раньше сетка плиток раскрывалась по нажатию; теперь список всегда выезжает снизу */
   collapsible?: boolean;
+  base?: string;
+  ym?: string;
   onChange: (id: number | null) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const found = funds.find((f) => f.id === value)?.name;
-  const selected = found ? fundLabel(found) : undefined;
-  const choose = (id: number | null) => {
-    setOpen(false);
-    onChange(id);
-  };
+  const balances = useFundBalances(base, ym);
+  const options = [
+    ...(allLabel ? [{ id: '' as const, name: allLabel }] : []),
+    ...funds.map((f) => fundOption<number | ''>(f.id, f.name, balances?.get(f.id))),
+  ];
   return (
-    <div className="fund-picker">
-      {collapsible && (
-        <button type="button" className="fund-current" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className={selected || allLabel ? '' : 'muted'}>{selected ?? allLabel ?? placeholder ?? 'Выбери фонд'}</span>
-          <span className="muted" aria-hidden>{open ? '▴' : '▾'}</span>
-        </button>
-      )}
-      {(!collapsible || open) && (
-        <div className="fund-tiles" role="group" aria-label="Фонд">
-          {allLabel && <button type="button" className={!selected ? 'active' : ''} aria-pressed={!selected} onClick={() => choose(null)}>{allLabel}</button>}
-          {funds.map((f) => (
-            <button type="button" key={f.id} className={f.id === value ? 'active' : ''} aria-pressed={f.id === value} onClick={() => choose(f.id)}>{fundLabel(f.name)}</button>
-          ))}
-        </div>
-      )}
-    </div>
+    <Picker<number | ''>
+      title="Фонд"
+      value={value ?? ''}
+      options={options}
+      placeholder={placeholder ?? 'Выбери фонд'}
+      onChange={(id) => onChange(id === '' ? null : id)}
+    />
   );
 }
 

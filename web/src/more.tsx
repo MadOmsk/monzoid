@@ -10,6 +10,7 @@ import { useBack } from './back';
 import { SentImports } from './imports';
 import { TagsManager } from './tags';
 import { Banner, Button, Field, Header, Spinner } from './ui';
+import { Select } from './account';
 
 /** Вкладки «База» (всё про открытую базу) и «Ещё» (оформление, другие базы, приглашения). */
 export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: { section: 'base' | 'app'; base: string; ledger: Ledger; me: Me; onSwitch: (id: number) => void; onChanged: () => Promise<void> }) {
@@ -254,9 +255,9 @@ function BackupSettings({ base }: { base: string }) {
         <span><b>Присылать копию по расписанию</b></span>
       </label>
       <Field label="Как часто">
-        <select value={data.days} disabled={!data.enabled} onChange={(e) => { const days = Number(e.target.value); void run(() => api.patch(`${base}/backup`, { days })); }}>
+        <Select value={data.days} disabled={!data.enabled} onChange={(v: string) => { const days = Number(v); void run(() => api.patch(`${base}/backup`, { days })); }}>
           {data.intervals.map((d) => <option key={d} value={d}>{intervalLabel(d)}</option>)}
-        </select>
+        </Select>
       </Field>
       <p className="muted small">
         {data.lastSentAt ? `Последняя копия: ${when(new Date(data.lastSentAt))}.` : 'Копий ещё не было.'}
@@ -387,10 +388,10 @@ function MemberScreen({ base, userId, onChanged, onBack }: { base: string; userI
         <input className="emoji-field" maxLength={16} placeholder="—" defaultValue={member.emoji} onBlur={(e) => { const emoji = e.target.value.trim(); if (emoji !== member.emoji) void run(async () => { await api.patch(`${base}/members/${userId}`, { emoji }); await onChanged(); }); }} />
       </Field>
       <Field label="Личный фонд" hint="Фонд, который считается фондом участника: статистика «Люди», эмодзи участника. У участника один личный фонд.">
-        <select value={personal?.id ?? ''} onChange={(e) => void setPersonal(e.target.value ? Number(e.target.value) : null)}>
+        <Select value={personal?.id ?? ''} onChange={(v: string) => void setPersonal(v ? Number(v) : null)}>
           <option value="">Нет</option>
           {funds?.filter((f) => !f.archived && (!f.ownerUserId || f.ownerUserId === userId)).map((f) => <option key={f.id} value={f.id}>{fundLabel(f.name)}</option>)}
-        </select>
+        </Select>
       </Field>
       <label className="check-row">
         <input type="checkbox" checked={credited} disabled={!personal} onChange={(e) => void setCredit(e.target.checked)} />
@@ -411,10 +412,10 @@ function MemberScreen({ base, userId, onChanged, onBack }: { base: string; userI
           <h3>Связать с настоящим человеком</h3>
           <Button onClick={linkByInvite}>Ссылка для связи</Button>
           {invite && <Banner>Ссылка действует 7 дней: <code>{invite.link ?? invite.token}</code></Banner>}
-          <select aria-label="Связать с участником" value="" onChange={(e) => { const target = others.find((r) => r.userId === Number(e.target.value)); if (target) void linkToMember(target); }}>
+          <Select aria-label="Связать с участником" value="" onChange={(v: string) => { const target = others.find((r) => r.userId === Number(v)); if (target) void linkToMember(target); }}>
             <option value="">Связать с участником</option>
             {others.map((r) => <option key={r.userId} value={r.userId}>{r.name}</option>)}
-          </select>
+          </Select>
         </>
       )}
       {member.role !== 'admin' && <Button danger onClick={remove}>Убрать из бюджета</Button>}
