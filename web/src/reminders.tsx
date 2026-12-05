@@ -70,8 +70,12 @@ function untilText(date: string): string {
   return `через ${days} ${d === 1 && h !== 11 ? 'день' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'дня' : 'дней'}`;
 }
 
-/** Блок вверху «Операций»: сработавшие платежи с действиями и ближайшие запланированные. Новый платёж: кнопка ⏰ рядом с плюсом. */
-export function RemindersBlock({ base, onEdit, onConfirm }: { base: string; onEdit: (r: Reminder) => void; onConfirm: (r: Reminder) => void }) {
+/**
+ * Сработавшие платежи с действиями и запланированные.
+ * Вверху «Операций» (onOpenAll задан) только сработавшие и ссылка на подвкладку «Платежи»;
+ * на «Платежах» всё сразу. Новый платёж: кнопка ⏰ рядом с плюсом.
+ */
+export function RemindersBlock({ base, onEdit, onConfirm, onOpenAll, onNew }: { base: string; onEdit: (r: Reminder) => void; onConfirm: (r: Reminder) => void; onOpenAll?: () => void; onNew?: () => void }) {
   const { data, reload } = useLoad<Reminder[]>(`${base}/reminders`);
   const [error, setError] = useState<string | null>(null);
   const due = data?.filter(isDue) ?? [];
@@ -109,9 +113,17 @@ export function RemindersBlock({ base, onEdit, onConfirm }: { base: string; onEd
           </div>
         </div>
       ))}
-      {later.length > 0 && (
-        <details className="reminder-later">
-          <summary>Запланировано: {later.length}</summary>
+      {onOpenAll ? (
+        later.length > 0 && (
+          <button type="button" className="reminder-link" onClick={onOpenAll}>
+            Запланировано: {later.length} ›
+          </button>
+        )
+      ) : (
+        <>
+          {due.length > 0 && <h2>Запланировано</h2>}
+          {data && later.length === 0 && <p className="muted">Запланированных платежей нет.</p>}
+          {later.length > 0 && (
           <ul className="entry-list reminder-list">
             {later.map((r) => (
               <li key={r.id}>
@@ -131,7 +143,9 @@ export function RemindersBlock({ base, onEdit, onConfirm }: { base: string; onEd
               </li>
             ))}
           </ul>
-        </details>
+          )}
+          {onNew && <Button small onClick={onNew}>Запланировать платёж</Button>}
+        </>
       )}
     </div>
   );

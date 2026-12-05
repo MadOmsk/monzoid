@@ -49,7 +49,7 @@ function viewOf(base: string): EntriesView {
 const LONG_PRESS_MS = 450;
 const PRESS_DRIFT_PX = 10;
 
-export function EntriesScreen({ base, ym, onYm, period, onPeriod, kind, onKind, startYm, currentYm, userId, isAdmin, locked, fundId, onFund, onEdit, onReminder, onConfirm, onSelecting }: {
+export function EntriesScreen({ base, ym, onYm, period, onPeriod, kind, onKind, startYm, currentYm, userId, isAdmin, locked, fundId, onFund, onEdit, onReminder, onConfirm, onReminders, onSelecting }: {
   base: string;
   ym: string;
   onYm: (ym: string) => void;
@@ -67,6 +67,8 @@ export function EntriesScreen({ base, ym, onYm, period, onPeriod, kind, onKind, 
   onEdit: (entry: Entry) => void;
   onReminder: (reminder: Reminder) => void;
   onConfirm: (reminder: Reminder) => void;
+  /** Открыть подвкладку «Платежи» */
+  onReminders: () => void;
   /** Режим отметки: App прячет круглые кнопки, чтобы они не закрывали панель */
   onSelecting: (selecting: boolean) => void;
 }) {
@@ -263,7 +265,7 @@ export function EntriesScreen({ base, ym, onYm, period, onPeriod, kind, onKind, 
 
   return (
     <>
-      {!selecting && <RemindersBlock base={base} onEdit={onReminder} onConfirm={onConfirm} />}
+      {!selecting && <RemindersBlock base={base} onEdit={onReminder} onConfirm={onConfirm} onOpenAll={onReminders} />}
       <div className="search-row">
         <input type="search" className="entry-search" aria-label="Поиск по операциям" placeholder="Поиск: магазин, комментарий, тег, сумма" value={query} onChange={(e) => setQuery(e.target.value)} />
         <button type="button" className={`btn small filter-toggle${filtersOpen ? ' active' : ''}`} aria-label={activeCount ? `Фильтр, выбрано: ${activeCount}` : 'Фильтр'} title="Фильтр" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>

@@ -459,13 +459,13 @@ tbody th { font-weight: 500; }
 .period-gains div { display: flex; justify-content: space-between; gap: 8px; }
 .period-gains dt, .period-gains dd { margin: 0; }
 
-/* Запланированные платежи вверху «Операций» */
+/* Запланированные платежи: сработавшие вверху «Операций», все на подвкладке «Платежи» */
 .reminders { display: flex; flex-direction: column; gap: 8px; }
 .reminder.due { background: var(--card); border: 1px dashed var(--accent); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .reminder-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .pay-early { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-.reminder-later summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
-.reminder-list { margin-top: 6px; }
+.reminder-link { align-self: flex-start; background: none; border: 0; padding: 4px 0; color: var(--link); font: inherit; font-size: 14px; cursor: pointer; }
+.reminders > h2 { margin-bottom: 0; }
 .reminder-list li > button { border: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent); }
 .reminders > .btn.small { align-self: flex-start; }
 
