@@ -5,6 +5,8 @@ import { confirmAction, telegram } from './api';
 interface Handler {
   depth: number;
   run: () => void;
+  /** Шаг назад по подвкладкам экрана, а не из вложенного экрана: свайп подвкладок он не выключает */
+  tabLevel?: boolean;
 }
 
 const EDGE_PX = 20;
@@ -24,19 +26,19 @@ export function goBack(): boolean {
   return !!top;
 }
 
-export function useBack(active: boolean, depth: number, run: () => void) {
+export function useBack(active: boolean, depth: number, run: () => void, tabLevel = false) {
   const latest = useRef(run);
   latest.current = run;
   useEffect(() => {
     if (!active) return;
-    const handler = { depth, run: () => latest.current() };
+    const handler = { depth, tabLevel, run: () => latest.current() };
     handlers.add(handler);
     sync();
     return () => {
       handlers.delete(handler);
       sync();
     };
-  }, [active, depth]);
+  }, [active, depth, tabLevel]);
 }
 
 let unsaved = 0;
@@ -93,11 +95,12 @@ export function startBackNavigation() {
 }
 
 const TAB_SWIPE_PX = 70;
+const CHART_SWIPE_MS = 300;
 
 /** Есть ли под пальцем то, что само ловит горизонтальное движение: поля, графики, прокрутка вбок. */
 function ownsHorizontalGesture(target: EventTarget | null): boolean {
   let el = target instanceof Element ? target : null;
-  if (el?.closest('input, textarea, select, [contenteditable="true"], svg, .no-swipe')) return true;
+  if (el?.closest('input, textarea, select, [contenteditable="true"], .no-swipe')) return true;
   for (; el && el !== document.body; el = el.parentElement) {
     const overflow = getComputedStyle(el).overflowX;
     if ((overflow === 'auto' || overflow === 'scroll') && el.scrollWidth > el.clientWidth) return true;
@@ -107,7 +110,7 @@ function ownsHorizontalGesture(target: EventTarget | null): boolean {
 
 /**
  * Свайп влево или вправо по экрану переключает подвкладку (-1 назад, 1 вперёд).
- * Не срабатывает у краёв экрана (там свайп «Назад»), на полях, графиках, таблицах с прокруткой вбок
+ * Не срабатывает у краёв экрана (там свайп «Назад»), на полях, таблицах с прокруткой вбок (на графиках только быстрый)
  * и пока открыт вложенный экран (у него свой шаг назад глубже вкладок).
  */
 export function useTabSwipe(active: boolean, onSwipe: (dir: -1 | 1) => void) {
@@ -115,21 +118,25 @@ export function useTabSwipe(active: boolean, onSwipe: (dir: -1 | 1) => void) {
   latest.current = onSwipe;
   useEffect(() => {
     if (!active) return;
-    let start: { x: number; y: number } | null = null;
+    let start: { x: number; y: number; at: number; chart: boolean } | null = null;
     const down = (e: TouchEvent) => {
       const touch = e.touches[0];
       const nearEdge = touch.clientX <= EDGE_PX || touch.clientX >= window.innerWidth - EDGE_PX;
-      const nested = [...handlers].some((h) => h.depth > 0);
-      start = e.touches.length === 1 && !nearEdge && !nested && !ownsHorizontalGesture(e.target) ? { x: touch.clientX, y: touch.clientY } : null;
+      const nested = [...handlers].some((h) => h.depth > 0 && !h.tabLevel);
+      // По графику палец водят медленно, чтобы смотреть значения: там подвкладку меняет только быстрый свайп
+      const chart = !!(e.target as Element | null)?.closest?.('svg');
+      start = e.touches.length === 1 && !nearEdge && !nested && !ownsHorizontalGesture(e.target) ? { x: touch.clientX, y: touch.clientY, at: Date.now(), chart } : null;
     };
     const up = (e: TouchEvent) => {
       if (!start) return;
       const touch = e.changedTouches[0];
       const dx = touch.clientX - start.x;
       const dy = touch.clientY - start.y;
+      const quick = Date.now() - start.at <= CHART_SWIPE_MS;
+      const chart = start.chart;
       start = null;
       // Движение заметно горизонтальное, иначе это прокрутка страницы
-      if (Math.abs(dx) >= TAB_SWIPE_PX && Math.abs(dy) * 2 <= Math.abs(dx)) latest.current(dx < 0 ? 1 : -1);
+      if (Math.abs(dx) >= TAB_SWIPE_PX && Math.abs(dy) * 2 <= Math.abs(dx) && (!chart || quick)) latest.current(dx < 0 ? 1 : -1);
     };
     const cancel = () => { start = null; };
     window.addEventListener('touchstart', down, { passive: true });

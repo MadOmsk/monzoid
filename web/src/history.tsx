@@ -56,7 +56,8 @@ export function HistoryScreen({ base, startYm, currentYm, isAdmin, currency }: {
     }
     window.scrollTo(0, 0);
   };
-  useBack(trail.length > 0 || fundOpen, 1, back);
+  // Пока открыт фонд, это вложенный экран; иначе шаг назад только по подвкладкам
+  useBack(trail.length > 0 || fundOpen, 1, back, !fundOpen);
 
   if (error) return <Banner kind="error">{error}</Banner>;
   if (!data) return <Spinner />;
