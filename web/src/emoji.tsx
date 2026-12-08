@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useBack } from './back';
 
-// Набор для выбора. Любой другой эмодзи можно ввести с клавиатуры телефона в поле внизу списка.
+// Набор для выбора. Остальные находятся поиском по-русски или вводятся с клавиатуры телефона.
 const GROUPS: [string, string][] = [
   ['Деньги и дом', '💰 💵 💳 🏦 🐷 📈 📉 🪙 💎 🧾 🏠 🏡 🏢 🏗️ 🔑 🛋️ 🛏️ 🚿 🧹 🧺 🧴 🧼 🪴 💡 🔌 🔥 💧 📦 🛠️ 🔧 🪛 🧰'],
   ['Еда', '🛒 🍎 🥦 🥕 🍞 🧀 🥩 🍗 🐟 🥚 🥛 🍕 🍔 🌭 🌮 🍣 🍜 🍝 🥗 🍰 🍩 🍪 🍫 🍬 ☕ 🍵 🧃 🍺 🍷 🥂 🍽️ 🥡'],
@@ -24,9 +24,15 @@ export function isEmoji(text: string): boolean {
   return graphemes(text).length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u.test(text);
 }
 
-/** Последний эмодзи из введённого: всё остальное отбрасывается. */
-function lastEmoji(text: string): string {
-  return graphemes(text).filter(isEmoji).at(-1) ?? '';
+// Словарь для поиска (эмодзи и русские слова) грузится при первом поиске, собирает его web/scripts/emoji-ru.mjs
+let index: Promise<[string, string][]> | null = null;
+const loadIndex = () => (index ??= import('./emoji-ru.json').then((m) => m.default as [string, string][]));
+
+/** Эмодзи, у которых каждое слово запроса начинает какое-то слово названия или тега. */
+function search(list: [string, string][], query: string): string[] {
+  const words = query.toLowerCase().replaceAll('ё', 'е').split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return list.filter(([, text]) => words.every((w) => text.startsWith(w) || text.includes(` ${w}`))).map(([e]) => e);
 }
 
 /**
@@ -35,13 +41,26 @@ function lastEmoji(text: string): string {
  */
 export function EmojiPicker({ value, label = 'Эмодзи', onChange }: { value: string; label?: string; onChange: (emoji: string) => void }) {
   const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState('');
+  const [query, setQuery] = useState('');
+  const [list, setList] = useState<[string, string][] | null>(null);
   useBack(open, 10, () => setOpen(false));
+  useEffect(() => { if (query && !list) void loadIndex().then(setList); }, [query, list]);
   const choose = (emoji: string) => {
     setOpen(false);
-    setTyped('');
+    setQuery('');
     if (emoji !== value) onChange(emoji);
   };
+  // Эмодзи, введённые с клавиатуры, идут первыми, за ними найденные по словам
+  const typed = [...new Set(graphemes(query).filter(isEmoji))];
+  const words = graphemes(query).filter((g) => !isEmoji(g)).join('').trim();
+  const found = words ? (list ? search(list, words).filter((e) => !typed.includes(e)).slice(0, 120) : null) : [];
+  const grid = (items: string[]) => (
+    <div className="emoji-grid">
+      {items.map((e) => (
+        <button key={e} type="button" className={e === value ? 'active' : ''} aria-pressed={e === value} onClick={() => choose(e)}>{e}</button>
+      ))}
+    </div>
+  );
   return (
     <>
       <button type="button" className="emoji-pick" aria-label={`${label}: ${value || 'нет'}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
@@ -55,26 +74,26 @@ export function EmojiPicker({ value, label = 'Эмодзи', onChange }: { value
               <div className="sheet-title">{label}</div>
               {value && <button type="button" className="link" onClick={() => choose('')}>Убрать</button>}
             </div>
-            <label className="emoji-own">
-              <span className="muted small">Свой с клавиатуры</span>
-              <input
-                value={typed}
-                placeholder="🙂"
-                enterKeyHint="done"
-                autoComplete="off"
-                onChange={(e) => setTyped(lastEmoji(e.target.value))}
-                onKeyDown={(e) => { if (e.key === 'Enter' && typed) choose(typed); }}
-              />
-              <button type="button" disabled={!typed} onClick={() => choose(typed)}>Готово</button>
-            </label>
-            {GROUPS.map(([title, list]) => (
+            <input
+              className="emoji-search"
+              type="search"
+              value={query}
+              placeholder="Поиск: кот, машина, дом… или свой эмодзи"
+              aria-label="Поиск эмодзи"
+              enterKeyHint="search"
+              autoComplete="off"
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query.trim() ? (
+              <>
+                {typed.length + (found?.length ?? 0) > 0 && grid([...typed, ...(found ?? [])])}
+                {found === null && <p className="muted small emoji-group">Загружаю…</p>}
+                {found !== null && typed.length + found.length === 0 && <p className="muted small emoji-group">Ничего не нашлось. Можно ввести эмодзи с клавиатуры телефона.</p>}
+              </>
+            ) : GROUPS.map(([title, items]) => (
               <section key={title}>
                 <div className="muted small emoji-group">{title}</div>
-                <div className="emoji-grid">
-                  {list.split(' ').map((e) => (
-                    <button key={e} type="button" className={e === value ? 'active' : ''} aria-pressed={e === value} onClick={() => choose(e)}>{e}</button>
-                  ))}
-                </div>
+                {grid(items.split(' '))}
               </section>
             ))}
           </div>
