@@ -7,7 +7,7 @@ import Fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { verifyInitData } from './auth.js';
 import { all, get, run, tx, type Db } from './db.js';
-import { defaultFundEmoji } from './emoji.js';
+import { defaultFundEmoji, isEmojiOrEmpty } from './emoji.js';
 import { affectsTotals, changeDates, listChanges, logChange, requestChanges, revertChange, snapshot, type EntryState } from './changes.js';
 import { BACKUP_INTERVALS, backupSettings, sendBackup, updateBackupSettings, type DocumentSender } from './backup.js';
 import { assertWritable, buildReports, closeMonth, createVirtualMember, DomainError, ensurePlans, hiddenFundIds, isClosed, isVirtual, leaveLedger, leavePreview, memberDebts, mergeVirtualMember, paceAlerts, reopenMonth, stopCredits, syncCredits, ymOf } from './domain.js';
@@ -63,6 +63,7 @@ const DepositFields = {
   interestTo: z.enum(['pot', 'free']).optional(),
 };
 const Name = z.string().trim().min(1).max(80);
+const Emoji = z.string().trim().max(16).refine(isEmojiOrEmpty, 'Нужен один эмодзи');
 const Comment = z.string().trim().max(300).default('');
 const Tags = z.array(z.string().trim().max(30, 'Тег длиннее 30 символов')).max(10, 'Не больше 10 тегов');
 
@@ -623,7 +624,7 @@ export function buildApp(options: AppOptions) {
   app.patch(`${L}/funds/:fundId`, async (req) => {
     const { ledgerId, userId } = access(req, true);
     const fundId = Number((req.params as any).fundId);
-    const body = z.object({ name: Name.optional(), emoji: z.string().trim().max(16).optional(), openingBalance: Money.optional(), archived: z.boolean().optional(), paceAlert: z.boolean().optional(), creditUserId: z.number().int().nullable().optional(), ownerUserId: z.number().int().nullable().optional() }).parse(req.body);
+    const body = z.object({ name: Name.optional(), emoji: Emoji.optional(), openingBalance: Money.optional(), archived: z.boolean().optional(), paceAlert: z.boolean().optional(), creditUserId: z.number().int().nullable().optional(), ownerUserId: z.number().int().nullable().optional() }).parse(req.body);
     if (!get(db, 'SELECT 1 x FROM funds WHERE id = ? AND ledger_id = ?', fundId, ledgerId)) throw new DomainError('Фонд не найден', 404);
     if (body.name !== undefined) run(db, 'UPDATE funds SET name = ? WHERE id = ?', body.name, fundId);
     if (body.emoji !== undefined) run(db, 'UPDATE funds SET emoji = ? WHERE id = ?', body.emoji, fundId);
@@ -1037,7 +1038,7 @@ export function buildApp(options: AppOptions) {
     const target = Number((req.params as any).userId);
     // Свои эмодзи и скрытие личных расходов участник меняет сам; всё остальное только администратор
     if (!isAdmin && (target !== userId || Object.keys(req.body as object).some((k) => k !== 'hidePersonal' && k !== 'emoji' && k !== 'notify'))) throw new DomainError('Это может только администратор', 403);
-    const body = z.object({ name: Name.optional(), emoji: z.string().trim().max(16).optional(), role: z.enum(['admin', 'member']).optional(), settledUntil: Day.nullable().optional(), hidePersonal: z.boolean().optional(), notify: z.boolean().optional() }).parse(req.body);
+    const body = z.object({ name: Name.optional(), emoji: Emoji.optional(), role: z.enum(['admin', 'member']).optional(), settledUntil: Day.nullable().optional(), hidePersonal: z.boolean().optional(), notify: z.boolean().optional() }).parse(req.body);
     // Уведомления по базе каждый включает и выключает только себе
     if (body.notify !== undefined && target !== userId) throw new DomainError('Уведомления можно менять только себе.', 403);
     if (body.role === 'admin' && isVirtual(target)) throw new DomainError('Виртуальный участник не может быть администратором.');

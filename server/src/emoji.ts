@@ -30,6 +30,12 @@ const RULES: [RegExp, string][] = [
   [/^(копил|накоп)/, '🐷'],
 ];
 
+/** Пусто или ровно один эмодзи (с модификаторами, флаг, цифра в рамке). */
+export function isEmojiOrEmpty(text: string): boolean {
+  if (text === '') return true;
+  return [...new Intl.Segmenter().segment(text)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u.test(text);
+}
+
 export function defaultFundEmoji(name: string): string {
   const n = name.trim().toLowerCase();
   return RULES.find(([re]) => re.test(n))?.[1] ?? '';

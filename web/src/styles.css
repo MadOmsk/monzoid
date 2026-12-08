@@ -164,8 +164,16 @@ input.amount { font-size: 26px; font-weight: 600; }
 .plan-list li { display: grid; grid-template-columns: minmax(0, 1fr) 120px; align-items: center; gap: 8px; }
 .plan-list li:has(button) { grid-template-columns: minmax(0, 1fr) 84px 22px auto; }
 .funds-list li:has(button) { grid-template-columns: 40px minmax(0, 1fr) 100px 22px auto; }
-.plan-list input.emoji-input { text-align: center; padding-left: 2px; padding-right: 2px; }
-input.emoji-field { width: 80px; text-align: center; }
+.emoji-pick { width: 56px; height: 44px; padding: 0; display: grid; place-items: center; font-size: 24px; line-height: 1; background: var(--card); border: 1px solid var(--line); border-radius: 10px; color: var(--text); }
+.funds-list .emoji-pick { width: 40px; height: 40px; font-size: 20px; }
+:root[data-design='unlocked'] .emoji-pick { background: var(--u-field); border-color: transparent; border-radius: 14px; }
+.emoji-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.emoji-own { display: grid; grid-template-columns: auto 64px auto; align-items: center; gap: 8px; margin: 0 4px 6px; }
+.emoji-own input { text-align: center; font-size: 22px; padding: 6px; }
+.emoji-group { padding: 10px 4px 4px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; }
+.emoji-grid button { height: 44px; padding: 0; font-size: 26px; line-height: 1; background: none; border: 1px solid transparent; border-radius: 10px; }
+.emoji-grid button.active { border-color: var(--accent); background: var(--card); }
 input.check { width: 20px; height: 20px; padding: 0; margin: 0; accent-color: var(--accent); }
 .pace-list { margin-top: 4px; display: flex; flex-direction: column; gap: 4px; }
 .pace-note { display: inline-block; font-size: 12.5px; margin-top: 6px; padding: 3px 8px; border-radius: 8px; color: var(--text); background: color-mix(in srgb, #eda100 30%, transparent); }
@@ -657,3 +665,4 @@ tr.open-month th, tr.open-month td { opacity: .55; }
 .account-current:disabled { opacity: .55; }
 :root[data-design='unlocked'] .account-current.plain { border-radius: 18px; padding: 12px 16px; }
 .account-current > .account-text:first-child .account-name { font-weight: 400; }
+.emoji-own input::placeholder { opacity: .3; }

@@ -7,6 +7,7 @@ import { NewLedger } from './App';
 import { api, confirmAction, telegram, useLoad, type Fund, type Ledger, type Me, type Member, type Summary } from './api';
 import { numberInput, dayMonth, fundLabel, memberLabel, money, parseMoney, today, toGroupedInput, toInput } from './format';
 import { useBack } from './back';
+import { EmojiPicker } from './emoji';
 import { SentImports } from './imports';
 import { TagsManager } from './tags';
 import { Banner, Button, Field, Header, Spinner } from './ui';
@@ -130,7 +131,7 @@ function MeInLedger({ base, ledgerName, me, onChanged }: { base: string; ledgerN
       {self && (
         <>
           <Field label="Эмодзи" hint="Показывается перед твоим именем, его же получает твой личный фонд.">
-            <input className="emoji-field" maxLength={16} placeholder="—" defaultValue={self.emoji} onBlur={(e) => { const emoji = e.target.value.trim(); if (emoji !== self.emoji) void run(async () => { await api.patch(`${base}/members/${self.userId}`, { emoji }); await onChanged(); }); }} />
+            <EmojiPicker value={self.emoji ?? ''} onChange={(emoji) => void run(async () => { await api.patch(`${base}/members/${self.userId}`, { emoji }); await onChanged(); })} />
           </Field>
           <label className="check-row">
             <input type="checkbox" checked={!!self.hidePersonal} disabled={!personal} onChange={(e) => { const hidePersonal = e.target.checked; void run(() => api.patch(`${base}/members/${self.userId}`, { hidePersonal })); }} />
@@ -385,7 +386,7 @@ function MemberScreen({ base, userId, onChanged, onBack }: { base: string; userI
         <input defaultValue={member.name} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== member.name) { const name = e.target.value; void run(async () => { await api.patch(`${base}/members/${userId}`, { name }); await onChanged(); }); } }} />
       </Field>
       <Field label="Эмодзи" hint="Показывается перед именем, его же получает личный фонд участника.">
-        <input className="emoji-field" maxLength={16} placeholder="—" defaultValue={member.emoji} onBlur={(e) => { const emoji = e.target.value.trim(); if (emoji !== member.emoji) void run(async () => { await api.patch(`${base}/members/${userId}`, { emoji }); await onChanged(); }); }} />
+        <EmojiPicker value={member.emoji ?? ''} onChange={(emoji) => void run(async () => { await api.patch(`${base}/members/${userId}`, { emoji }); await onChanged(); })} />
       </Field>
       <Field label="Личный фонд" hint="Фонд, который считается фондом участника: статистика «Люди», эмодзи участника. У участника один личный фонд.">
         <Select value={personal?.id ?? ''} onChange={(v: string) => void setPersonal(v ? Number(v) : null)}>
@@ -442,11 +443,11 @@ function Funds({ base, onChanged }: { base: string; onChanged: () => Promise<voi
     <>
       {error && <Banner kind="error">{error}</Banner>}
       {notice && <Banner kind="ok">{notice}</Banner>}
-      <p className="muted small">Первая колонка: эмодзи фонда, его можно заменить или стереть. Колонка с суммой: сколько было накоплено в фонде на начало учёта в бюджете. Галочка: предупреждать, если фонд тратится быстрее нормы. Для разовых платежей, например садика, её лучше снять.</p>
+      <p className="muted small">Первая колонка: эмодзи фонда, по нажатию его можно выбрать или убрать. Колонка с суммой: сколько было накоплено в фонде на начало учёта в бюджете. Галочка: предупреждать, если фонд тратится быстрее нормы. Для разовых платежей, например садика, её лучше снять.</p>
       <ul className="plan-list funds-list">
         {data?.map((f) => (
           <li key={f.id} className={f.archived ? 'archived' : ''}>
-            <input aria-label={`Эмодзи: ${f.name}`} className="emoji-input" maxLength={16} placeholder="—" defaultValue={f.emoji} onBlur={(e) => { const emoji = e.target.value.trim(); if (emoji !== f.emoji) void run(async () => { await api.patch(`${base}/funds/${f.id}`, { emoji }); await onChanged(); }); }} />
+            <EmojiPicker label={`Эмодзи фонда «${f.name}»`} value={f.emoji ?? ''} onChange={(emoji) => void run(async () => { await api.patch(`${base}/funds/${f.id}`, { emoji }); await onChanged(); })} />
             <input aria-label="Название фонда" defaultValue={f.name} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== f.name) { const name = e.target.value; void run(async () => { await api.patch(`${base}/funds/${f.id}`, { name }); await onChanged(); }); } }} />
             <input aria-label={`Стартовый остаток: ${f.name}`} inputMode="decimal" placeholder="0" defaultValue={toGroupedInput(f.openingBalance)} onInput={(e) => { e.currentTarget.value = numberInput(e.currentTarget.value, { minus: true }); }} onBlur={(e) => saveOpening(f, e.target.value)} />
             <input type="checkbox" className="check" aria-label={`Предупреждать о темпе трат: ${f.name}`} checked={!!f.paceAlert} onChange={(e) => { const paceAlert = e.target.checked; void run(() => api.patch(`${base}/funds/${f.id}`, { paceAlert })); }} />
