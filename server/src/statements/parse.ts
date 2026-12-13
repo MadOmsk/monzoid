@@ -1,48 +1,19 @@
-import { createHash } from 'node:crypto';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { parseAlfa, parseHalyk, parseSber } from './banks.js';
+import { BANK_LIST, DATE_RE, isoDate, StatementError, withHashes, type Bank, type Item, type ParsedStatement, type StatementRow } from './common.js';
 
-export type Bank = 'kaspi' | 'freedom';
+export { BANK_LIST, BANKS, StatementError, type Bank, type ParsedStatement, type StatementRow } from './common.js';
 
-export interface StatementRow {
-  hash: string;
-  bank: Bank;
-  account: string;
-  /** ISO-дата YYYY-MM-DD */
-  date: string;
-  /** Со знаком из выписки, в минимальных единицах валюты */
-  amount: number;
-  currency: string;
-  op: string;
-  details: string;
-  pending: boolean;
-}
+type OldBank = 'kaspi' | 'freedom';
 
-export interface ParsedStatement {
-  bank: Bank;
-  account: string;
-  rows: StatementRow[];
-  pendingCount: number;
-  warnings: string[];
-}
-
-interface Item {
-  page: number;
-  x: number;
-  y: number;
-  text: string;
-}
-
-export class StatementError extends Error {}
-
-const DATE_RE = /^(\d{2})\.(\d{2})\.(\d{2}|\d{4})$/;
 const AMOUNT_RE = /^[+-]\s?[\d\s., ]+\s?[₸$€]?$/;
 const NOISE_RE =
   /^(АО «|АО "|Подлинность справки|просканировав|https?:|Приложение к Справке|Раздел «|счета» содержит|- Сумма заблокирована|Управляющий директор)/;
 
 // Колонка «Детали» начинается с этой координаты, левее неё лежит «Операция»
-const DETAILS_X: Record<Bank, number> = { kaspi: 300, freedom: 380 };
+const DETAILS_X: Record<OldBank, number> = { kaspi: 300, freedom: 380 };
 // Детали из нескольких строк расходятся вокруг даты не дальше половины высоты записи
-const MAX_ROW_DY: Record<Bank, number> = { kaspi: 7, freedom: 13 };
+const MAX_ROW_DY: Record<OldBank, number> = { kaspi: 7, freedom: 13 };
 
 async function readItems(data: Uint8Array): Promise<Item[]> {
   let doc;
@@ -63,13 +34,19 @@ async function readItems(data: Uint8Array): Promise<Item[]> {
   return items;
 }
 
-function detectBank(text: string): Bank {
+/** Банк узнаётся по шапке первой страницы, Kaspi и Freedom как раньше по всему тексту. */
+function detectBank(items: Item[]): Bank {
+  const first = items.filter((i) => i.page === 1).map((i) => i.text).join(' ');
+  if (/www\.sberbank\.ru|Заказано в СберБанк Онлайн/.test(first)) return 'sber';
+  if (/HSBKKZKX|Народный Банк Казахстана/.test(first)) return 'halyk';
+  if (/сотрудника АО «АЛЬФА-БАНК»/.test(items.map((i) => i.text).join(' ')) && /Операции по счету/.test(first)) return 'alfa';
+  const text = items.map((i) => i.text).join(' ');
   if (/Kaspi Gold|CASPKZKA/.test(text)) return 'kaspi';
   if (/bankffin|KSNVKZKA|Фридом/.test(text)) return 'freedom';
-  throw new StatementError('Формат выписки не распознан. Пока поддерживаются Kaspi Gold и Freedom Bank.');
+  throw new StatementError(`Формат выписки не распознан. Поддерживаются выписки: ${BANK_LIST}.`);
 }
 
-function parseMoney(raw: string, bank: Bank): { amount: number; currency: string } {
+function parseMoney(raw: string, bank: OldBank): { amount: number; currency: string } {
   const currency = raw.includes('$') ? 'USD' : raw.includes('€') ? 'EUR' : 'KZT';
   const sign = raw.trim().startsWith('-') ? -1 : 1;
   let digits = raw.replace(/[+\-₸$€\s ]/g, '');
@@ -78,14 +55,9 @@ function parseMoney(raw: string, bank: Bank): { amount: number; currency: string
   return { amount: sign * Math.round(Number(digits) * 100), currency };
 }
 
-function isoDate(raw: string): string {
-  const m = DATE_RE.exec(raw)!;
-  const year = m[3].length === 2 ? `20${m[3]}` : m[3];
-  return `${year}-${m[2]}-${m[1]}`;
-}
 
 /** Итоги банка из шапки: метка → сумма в тиынах. */
-function readSummary(items: Item[], bank: Bank): Map<string, number> {
+function readSummary(items: Item[], bank: OldBank): Map<string, number> {
   const summary = new Map<string, number>();
   const labels =
     bank === 'kaspi'
@@ -113,7 +85,7 @@ const KASPI_LABELS: Record<string, string> = {
 // Верхняя граница курса: валютная строка в итогах банка идёт в тенге, а курса в выписке нет
 const MAX_KZT_PER_FOREIGN_UNIT = 1000;
 
-function reconcile(rows: StatementRow[], summary: Map<string, number>, bank: Bank): string[] {
+function reconcile(rows: StatementRow[], summary: Map<string, number>, bank: OldBank): string[] {
   const totals = new Map<string, number>();
   const foreign = new Map<string, number>();
   for (const row of rows) {
@@ -141,8 +113,12 @@ function reconcile(rows: StatementRow[], summary: Map<string, number>, bank: Ban
 }
 
 export function parseItems(items: Item[]): ParsedStatement {
+  const detected = detectBank(items);
+  if (detected === 'halyk') return parseHalyk(items);
+  if (detected === 'sber') return parseSber(items);
+  if (detected === 'alfa') return parseAlfa(items);
+  const bank: OldBank = detected;
   const fullText = items.map((i) => i.text).join(' ');
-  const bank = detectBank(fullText);
   const account = /\*{1,2}(\d{4})/.exec(fullText)?.[1] ?? '';
 
   const header = items.find((i) => i.text === 'Дата');
@@ -181,14 +157,7 @@ export function parseItems(items: Item[]): ParsedStatement {
     rows.push({ bank, account, date: isoDate(anchor.text), amount, currency, op, details, pending: /обработке/.test(op) });
   }
 
-  // Две одинаковые покупки в один день различаются порядковым номером
-  const seen = new Map<string, number>();
-  const hashed: StatementRow[] = rows.map((r) => {
-    const key = [r.bank, r.account, r.date, r.amount, r.currency, r.op, r.details].join('|');
-    const n = (seen.get(key) ?? 0) + 1;
-    seen.set(key, n);
-    return { ...r, hash: createHash('sha256').update(`${key}|${n}`).digest('hex') };
-  });
+  const hashed = withHashes(rows);
 
   const warnings = reconcile(hashed, readSummary(items, bank), bank);
   if (unreadable) warnings.push(`Не удалось прочитать строк: ${unreadable}. Проверь их вручную по выписке.`);

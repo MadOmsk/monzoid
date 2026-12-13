@@ -7,6 +7,8 @@ import { RefundPicker } from './entries';
 import { Banner, Button, FundTiles, Header, Segmented, Spinner } from './ui';
 import { Select } from './account';
 
+const BANK_NAMES: Record<string, string> = { kaspi: 'Kaspi', freedom: 'Freedom', halyk: 'Halyk', sber: 'Сбер', alfa: 'Альфа' };
+
 type Action = 'expense' | 'income' | 'settlement' | 'skip' | 'merge';
 
 interface Part {
@@ -55,7 +57,7 @@ export function ImportScreen({ base, isAdmin, batchId, onClose, onChanged }: { b
   return (
     <div className="screen">
       <Header title="Загрузка выписки" onBack={() => leaveForm(onClose)} />
-      <p className="muted">PDF из Kaspi Gold или Freedom Bank. Можно выбрать сразу обе выписки: так переводы между своими картами найдутся автоматически. Сам файл не сохраняется.</p>
+      <p className="muted">PDF из Kaspi Gold, Freedom Bank, Halyk Bank, СберБанка или Альфа-Банка (список в «Настройках бюджета»). Можно выбрать сразу несколько выписок: так переводы между своими картами найдутся автоматически. Сам файл не сохраняется.</p>
       {error && <Banner kind="error">{error}</Banner>}
       <label className="file-pick">
         <input type="file" accept="application/pdf,.pdf" multiple onChange={(e) => setFiles([...(e.target.files ?? [])])} />
@@ -383,7 +385,7 @@ function ReviewCard({ base, row, draft, funds, members, tagOptions, incomeOption
           <span className="entry-title">{row.details || row.op}</span>
           <b className={row.amount > 0 ? 'positive' : ''}>{signed(row.amount)}</b>
         </div>
-        <div className="muted small">{dayMonth(row.date)} · {row.bank === 'kaspi' ? 'Kaspi' : 'Freedom'} · {row.op}</div>
+        <div className="muted small">{dayMonth(row.date)} · {BANK_NAMES[row.bank] ?? row.bank} · {row.op}</div>
         <div className="hint small">
           {target ? <>Объединена с «{target.details || target.op}» за {dayMonth(target.date)}: сумма войдёт в ту операцию.</> : 'Операция, с которой объединяли, больше не расход. Выбери другую или отмени.'}
         </div>
@@ -451,7 +453,7 @@ function EditCard({ base, row, draft, funds, members, tagOptions, incomeOptions,
         <b className={row.amount > 0 ? 'positive' : ''}>{!foreign ? signed(row.amount) : `${row.amount > 0 ? '+' : ''}${row.amount / 100} ${row.currency}`}</b>
       </div>
       <div className="muted small">
-        {dayMonth(row.date)} · {row.bank === 'kaspi' ? 'Kaspi' : 'Freedom'} · {row.op}
+        {dayMonth(row.date)} · {BANK_NAMES[row.bank] ?? row.bank} · {row.op}
         {row.suggestionSource === 'ai' && draft.action === 'expense' && ' · фонд предложил AI'}
         {row.suggestionSource === 'history' && draft.action === 'expense' && ' · фонд по истории'}
       </div>
@@ -545,7 +547,7 @@ function EditCard({ base, row, draft, funds, members, tagOptions, incomeOptions,
   );
 }
 
-const BANK_NAMES: Record<string, string> = { kaspi: 'Kaspi Gold', freedom: 'Freedom Bank' };
+const BANK_TITLES: Record<string, string> = { kaspi: 'Kaspi Gold', freedom: 'Freedom Bank', halyk: 'Halyk Bank', sber: 'СберБанк', alfa: 'Альфа-Банк' };
 const shortDay = (iso: string) => dayMonth(iso, true);
 
 /** Выписки, присланные боту. «Обработать» разбирает их все одной выпиской и открывает проверку. */
@@ -584,7 +586,7 @@ export function StatementQueue({ base, userId, onImport }: { base: string; userI
         {data.map((q) => (
           <li key={q.id}>
             <span>
-              {BANK_NAMES[q.bank] ?? q.bank}{q.account && ` *${q.account}`}
+              {BANK_TITLES[q.bank] ?? q.bank}{q.account && ` *${q.account}`}
               <small className="muted">
                 {' '}· {q.dateFrom && q.dateTo && (q.dateFrom === q.dateTo ? shortDay(q.dateFrom) : `${shortDay(q.dateFrom)}–${shortDay(q.dateTo)}`)} · {q.count} опер.
                 {q.userId !== userId && q.userName && ` · ${q.userName}`}
