@@ -3,12 +3,13 @@ import { createHash } from 'node:crypto';
 export type Bank = 'kaspi' | 'freedom' | 'halyk' | 'alfa' | 'sber';
 
 /** Какие выписки умеет разбирать сервер: показывается в настройках и в сообщениях бота. */
-export const BANKS: { id: Bank; name: string; title: string; formats: string }[] = [
-  { id: 'kaspi', name: 'Kaspi', title: 'Kaspi Gold', formats: 'выписка Kaspi Gold' },
-  { id: 'freedom', name: 'Freedom', title: 'Freedom Bank', formats: 'выписка по карте' },
-  { id: 'halyk', name: 'Halyk', title: 'Halyk Bank', formats: 'выписка по карточному счёту, в том числе мультивалютному' },
-  { id: 'sber', name: 'Сбер', title: 'СберБанк', formats: 'выписка по счёту дебетовой или кредитной карты из СберБанк Онлайн' },
-  { id: 'alfa', name: 'Альфа', title: 'Альфа-Банк', formats: 'выписка по текущему счёту' },
+/** `source`: файл разбора банка, по нему в настройках показывается дата обновления разбора. */
+export const BANKS: { id: Bank; name: string; title: string; formats: string; source: string }[] = [
+  { id: 'kaspi', name: 'Kaspi', title: 'Kaspi Gold', formats: 'выписка Kaspi Gold', source: 'parse.ts' },
+  { id: 'freedom', name: 'Freedom', title: 'Freedom Bank', formats: 'выписка по карте', source: 'parse.ts' },
+  { id: 'halyk', name: 'Halyk', title: 'Halyk Bank', formats: 'выписка по карточному счёту, в том числе мультивалютному', source: 'halyk.ts' },
+  { id: 'sber', name: 'Сбер', title: 'СберБанк', formats: 'выписка по счёту дебетовой или кредитной карты из СберБанк Онлайн', source: 'sber.ts' },
+  { id: 'alfa', name: 'Альфа', title: 'Альфа-Банк', formats: 'выписка по текущему счёту', source: 'alfa.ts' },
 ];
 
 /** «Kaspi Gold, Freedom Bank, …» для подсказок бота и ошибок */

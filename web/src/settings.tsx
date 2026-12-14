@@ -63,14 +63,19 @@ export function SettingsScreen({ base, ledger, onChanged, onBack }: { base: stri
   );
 }
 
-/** Какие выписки умеет разбирать сервер и когда собран разбор. */
+/** Какие выписки умеет разбирать сервер и когда обновлялся разбор каждого банка. */
 function StatementFormats() {
   const [info, setInfo] = useState<StatementInfo | null>(null);
   useEffect(() => {
     api.get<StatementInfo>('/statements').then(setInfo, () => setInfo(null));
   }, []);
   if (!info) return null;
-  const build = info.build ? new Date(info.build) : null;
+  const when = (iso: string | null) => {
+    const date = iso ? new Date(iso) : null;
+    return date && !Number.isNaN(date.getTime())
+      ? date.toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      : 'неизвестно';
+  };
   return (
     <>
       <h2>Выписки банков</h2>
@@ -79,16 +84,11 @@ function StatementFormats() {
           <li key={b.id}>
             <b>{b.title}</b>
             <div className="muted small">{b.formats}</div>
+            <div className="muted small">Разбор обновлён: {when(b.updated)}</div>
           </li>
         ))}
       </ul>
-      <p className="muted small">
-        PDF-выписку можно загрузить на главном экране или прислать боту. Разбор выписок собран{' '}
-        {build && !Number.isNaN(build.getTime())
-          ? build.toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-          : 'неизвестно когда'}
-        .
-      </p>
+      <p className="muted small">PDF-выписку можно загрузить на главном экране или прислать боту.</p>
     </>
   );
 }

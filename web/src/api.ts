@@ -400,9 +400,8 @@ export interface TagStats {
   currentYm: string;
 }
 export interface StatementInfo {
-  banks: { id: string; title: string; formats: string }[];
-  /** Время последнего изменения разбора выписок, ISO; null, если неизвестно */
-  build: string | null;
+  /** updated: время последнего изменения разбора этого банка, ISO; null, если неизвестно */
+  banks: { id: string; title: string; formats: string; updated: string | null }[];
 }
 export interface ImportRow {
   id: number;

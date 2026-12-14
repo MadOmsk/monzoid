@@ -1,5 +1,7 @@
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { parseAlfa, parseHalyk, parseSber } from './banks.js';
+import { parseAlfa } from './alfa.js';
+import { parseHalyk } from './halyk.js';
+import { parseSber } from './sber.js';
 import { BANK_LIST, DATE_RE, isoDate, StatementError, withHashes, type Bank, type Item, type ParsedStatement, type StatementRow } from './common.js';
 
 export { BANK_LIST, BANKS, StatementError, type Bank, type ParsedStatement, type StatementRow } from './common.js';
