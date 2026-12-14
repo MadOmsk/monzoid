@@ -12,6 +12,7 @@ import { SentImports } from './imports';
 import { TagsManager } from './tags';
 import { Banner, Button, Field, Header, Spinner } from './ui';
 import { Select } from './account';
+import changelog from './changelog.json';
 
 /** Вкладки «База» (всё про открытую базу) и «Ещё» (оформление, другие базы, приглашения). */
 export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: { section: 'base' | 'app'; base: string; ledger: Ledger; me: Me; onSwitch: (id: number) => void; onChanged: () => Promise<void> }) {
@@ -38,6 +39,7 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
   if (page === 'imports') return <SubPage title="Отправленные выписки" onBack={close}><SentImports base={base} onChanged={onChanged} /></SubPage>;
   if (page === 'tags') return <SubPage title="Теги" onBack={close}><TagsManager base={base} /></SubPage>;
   if (page === 'invite') return <SubPage title="Пригласить в сервис" onBack={close}><ServiceInvite /></SubPage>;
+  if (page === 'news') return <SubPage title="Что нового" onBack={close}><WhatsNew /></SubPage>;
   if (page === 'backup') return <SubPage title="Копии бюджета" onBack={close}><BackupSettings base={base} /></SubPage>;
   if (page === 'ledgers') {
     return (
@@ -84,11 +86,13 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
       {link('appearance', 'Оформление')}
       {link('ledgers', 'Мои бюджеты', ledger.name)}
       {me.isOwner && link('invite', 'Пригласить в сервис')}
+      {link('news', 'Что нового')}
+      <p className="app-version muted small">Monzoid {changelog[0].version}</p>
     </>
   );
 }
 
-type Page = 'mine' | 'me' | 'members' | 'funds' | 'tags' | 'imports' | 'adjustments' | 'changes' | 'settings' | 'appearance' | 'ledgers' | 'invite' | 'backup';
+type Page = 'mine' | 'me' | 'members' | 'funds' | 'tags' | 'imports' | 'adjustments' | 'changes' | 'settings' | 'appearance' | 'ledgers' | 'invite' | 'backup' | 'news';
 
 /** Настройки самого человека: уведомления (на все базы) и то, что он может менять о себе в открытой базе. */
 /** Уведомления: личные, одни на все базы. */
@@ -166,6 +170,22 @@ function MeInLedger({ base, ledgerName, me, onChanged }: { base: string; ledgerN
           </div>
         </>
       )}
+    </>
+  );
+}
+
+const releaseDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+
+/** История версий с патчноутами, новые сверху. Файл дописывает выкладка (scripts/release.mjs). */
+function WhatsNew() {
+  return (
+    <>
+      {changelog.map((r) => (
+        <section key={r.version} className="release">
+          <h3>{r.version} <small className="muted">· {releaseDate(r.date)}</small></h3>
+          <ul>{r.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+        </section>
+      ))}
     </>
   );
 }

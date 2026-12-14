@@ -1,0 +1,90 @@
+# Выкладка после мерджа в main: тесты, новая версия с патчноутами из описания PR, выкладка на сервер.
+# Коммит версии пушится только после удачной выкладки. Ручной запуск (Run workflow) выкладывает main без новой версии.
+# Секреты репозитория: DEPLOY_HOST (root@адрес), DEPLOY_SSH_KEY (закрытый ключ), DEPLOY_KNOWN_HOSTS (строка ssh-keyscan сервера).
+name: Выкладка
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ !startsWith(github.event.head_commit.message, 'Версия ') }}
+    steps:
+      # Свежий main, а не коммит запуска: предыдущая выкладка могла добавить коммит версии
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      # Прямой пуш в main без PR: патчноут из заголовка коммита
+      - name: PR этого коммита
+        id: pr
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" > "$RUNNER_TEMP/pulls.json"
+          node -e '
+            const fs = require("fs");
+            const [pr] = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).filter((p) => p.merged_at);
+            const out = (k, v) => fs.appendFileSync(process.env.GITHUB_OUTPUT, `${k}<<__END__\n${v ?? ""}\n__END__\n`);
+            out("title", pr?.title ?? (process.env.COMMIT_MESSAGE ?? "").split("\n")[0]);
+            out("body", pr?.body ?? "");
+            out("labels", (pr?.labels ?? []).map((l) => l.name).join(","));
+          ' "$RUNNER_TEMP/pulls.json"
+
+      - name: Новая версия
+        id: release
+        if: github.event_name == 'push'
+        env:
+          PR_TITLE: ${{ steps.pr.outputs.title }}
+          PR_BODY: ${{ steps.pr.outputs.body }}
+          PR_LABELS: ${{ steps.pr.outputs.labels }}
+          TZ: Asia/Almaty
+        run: RELEASE_DATE=$(date +%F) node scripts/release.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Выкладка на сервер
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::error::Не заданы секреты DEPLOY_HOST, DEPLOY_SSH_KEY и DEPLOY_KNOWN_HOSTS" >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          bash deploy/deploy.sh "$DEPLOY_HOST"
+
+      - name: Коммит версии
+        if: steps.release.outputs.version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/src/changelog.json
+          git commit -m "Версия ${{ steps.release.outputs.version }}"
+          git pull --rebase origin main
+          git tag "v${{ steps.release.outputs.version }}"
+          git push origin HEAD:main "v${{ steps.release.outputs.version }}"
