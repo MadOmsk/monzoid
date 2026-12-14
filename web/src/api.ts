@@ -399,6 +399,11 @@ export interface TagStats {
   untagged: { ym: string; total: number }[];
   currentYm: string;
 }
+export interface StatementInfo {
+  banks: { id: string; title: string; formats: string }[];
+  /** Время последнего изменения разбора выписок, ISO; null, если неизвестно */
+  build: string | null;
+}
 export interface ImportRow {
   id: number;
   bank: string;

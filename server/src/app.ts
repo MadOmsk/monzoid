@@ -18,6 +18,8 @@ import { syncProceeds } from './proceeds.js';
 import { interestReminders, nextInterest, PAYOUTS, saveDeposit, type InterestTo, type Payout } from './interest.js';
 import { backfillPotPrices, backfillRates, convert, ensureRatesOn, freshenMarket, potQuotes, rateOn, saveQuote, stockPriceOn, valuePots, type MarketSource } from './market.js';
 import type { FundSuggester } from './statements/ai.js';
+import { BANKS } from './statements/common.js';
+import { STATEMENTS_BUILD } from './statements/version.js';
 import { noteEntries, noteSettlement, scheduleNext, seriesFields, skipReminder } from './notify.js';
 import { checkRefund, checkRefunded } from './refunds.js';
 import { archiveFund, archivePreview, lastArchive, restoreFund } from './archive.js';
@@ -328,6 +330,12 @@ export function buildApp(options: AppOptions) {
     const user = authenticate(req);
     const look = get<{ theme: string; theme_night: string; theme_mode: string; design: string; fund_emoji: number; member_emoji: number; notify: number }>(db, 'SELECT theme, theme_night, theme_mode, design, fund_emoji, member_emoji, notify FROM users WHERE id = ?', user.id);
     return { user: { id: user.id, name: user.name, theme: look?.theme || 'sky', themeNight: look?.theme_night || 'midnight', themeMode: !look?.theme ? 'telegram' : look.theme_mode, design: look?.design ?? '', fundEmoji: look ? !!look.fund_emoji : true, memberEmoji: look ? !!look.member_emoji : true, notify: look ? !!look.notify : true }, ledgers: listLedgers(user.id), currentYm: currentYm(), canCreateLedger: canCreateLedger(user.id), isOwner: isOwner(user.id) };
+  });
+
+  // Какие выписки разбираются и когда собран разбор: для настроек
+  app.get('/api/statements', async (req) => {
+    authenticate(req);
+    return { banks: BANKS.map(({ id, title, formats }) => ({ id, title, formats })), build: STATEMENTS_BUILD };
   });
 
   // Оформление личное: одно на все базы человека

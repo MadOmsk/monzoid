@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type Ledger, type Me } from './api';
+import { api, type Ledger, type Me, type StatementInfo } from './api';
 import { useBack } from './back';
 import { today } from './format';
 import { DAY_THEMES, DESIGNS, loadDesignFont, NIGHT_THEMES, systemIsDark, type ThemeMode } from './themes';
@@ -58,6 +58,37 @@ export function SettingsScreen({ base, ledger, onChanged, onBack }: { base: stri
       </p>
       <p className="muted small">Свободные средства на начало учёта задаются корректировкой первого месяца: «Бюджет» → «Корректировки».</p>
       <Button primary disabled={ledger.locked} onClick={save}>Сохранить</Button>
+      <StatementFormats />
+    </>
+  );
+}
+
+/** Какие выписки умеет разбирать сервер и когда собран разбор. */
+function StatementFormats() {
+  const [info, setInfo] = useState<StatementInfo | null>(null);
+  useEffect(() => {
+    api.get<StatementInfo>('/statements').then(setInfo, () => setInfo(null));
+  }, []);
+  if (!info) return null;
+  const build = info.build ? new Date(info.build) : null;
+  return (
+    <>
+      <h2>Выписки банков</h2>
+      <ul className="statement-formats">
+        {info.banks.map((b) => (
+          <li key={b.id}>
+            <b>{b.title}</b>
+            <div className="muted small">{b.formats}</div>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">
+        PDF-выписку можно загрузить на главном экране или прислать боту. Разбор выписок собран{' '}
+        {build && !Number.isNaN(build.getTime())
+          ? build.toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+          : 'неизвестно когда'}
+        .
+      </p>
     </>
   );
 }

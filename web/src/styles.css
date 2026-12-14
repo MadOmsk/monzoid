@@ -147,6 +147,9 @@ input.amount { font-size: 26px; font-weight: 600; }
 .facts div:last-child { border-bottom: 0; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; font-weight: 500; }
+.statement-formats { list-style: none; margin: 0; padding: 4px 12px; background: var(--card); border-radius: 14px; }
+.statement-formats li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.statement-formats li:last-child { border-bottom: 0; }
 
 .fund-list, .entry-list, .review-list { display: flex; flex-direction: column; gap: 6px; }
 .fund-list li > button, .entry-list li > button, .entry-list .static { display: block; width: 100%; background: var(--card); border-radius: 12px; padding: 10px 12px; }
