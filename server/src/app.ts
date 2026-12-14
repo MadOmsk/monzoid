@@ -19,7 +19,7 @@ import { interestReminders, nextInterest, PAYOUTS, saveDeposit, type InterestTo,
 import { backfillPotPrices, backfillRates, convert, ensureRatesOn, freshenMarket, potQuotes, rateOn, saveQuote, stockPriceOn, valuePots, type MarketSource } from './market.js';
 import type { FundSuggester } from './statements/ai.js';
 import { BANKS } from './statements/common.js';
-import { STATEMENTS_BUILD } from './statements/version.js';
+import { BANK_BUILDS } from './statements/version.js';
 import { noteEntries, noteSettlement, scheduleNext, seriesFields, skipReminder } from './notify.js';
 import { checkRefund, checkRefunded } from './refunds.js';
 import { archiveFund, archivePreview, lastArchive, restoreFund } from './archive.js';
@@ -332,10 +332,10 @@ export function buildApp(options: AppOptions) {
     return { user: { id: user.id, name: user.name, theme: look?.theme || 'sky', themeNight: look?.theme_night || 'midnight', themeMode: !look?.theme ? 'telegram' : look.theme_mode, design: look?.design ?? '', fundEmoji: look ? !!look.fund_emoji : true, memberEmoji: look ? !!look.member_emoji : true, notify: look ? !!look.notify : true }, ledgers: listLedgers(user.id), currentYm: currentYm(), canCreateLedger: canCreateLedger(user.id), isOwner: isOwner(user.id) };
   });
 
-  // Какие выписки разбираются и когда собран разбор: для настроек
+  // Какие выписки разбираются и когда обновлялся разбор каждого банка: для настроек
   app.get('/api/statements', async (req) => {
     authenticate(req);
-    return { banks: BANKS.map(({ id, title, formats }) => ({ id, title, formats })), build: STATEMENTS_BUILD };
+    return { banks: BANKS.map(({ id, title, formats }) => ({ id, title, formats, updated: BANK_BUILDS[id] })) };
   });
 
   // Оформление личное: одно на все базы человека

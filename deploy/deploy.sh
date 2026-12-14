@@ -6,8 +6,8 @@ set -euo pipefail
 TARGET="${1:?Укажи сервер: bash deploy/deploy.sh root@server}"
 cd "$(dirname "$0")/.."
 
-# Дата сборки разбора выписок показывается в настройках; на сервере нет .git, поэтому пишем её в файл
-git log -1 --format=%cI -- server/src/statements > server/statements-build.txt
+# Даты обновления разбора выписок каждого банка показываются в настройках; на сервере нет .git, поэтому пишем их в файл
+for f in server/src/statements/*.ts; do echo "$(basename "$f") $(git log -1 --format=%cI -- "$f")"; done > server/statements-build.txt
 trap 'rm -f server/statements-build.txt' EXIT
 
 tar czf - --exclude=.git --exclude=node_modules --exclude=dist --exclude=data --exclude=.env --exclude=.claude --exclude=notepad --exclude='*.pdf' --exclude='*.db' . \
