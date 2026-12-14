@@ -7,8 +7,8 @@ TARGET="${1:?Укажи сервер: bash deploy/deploy.sh root@server}"
 cd "$(dirname "$0")/.."
 
 # Даты обновления разбора выписок каждого банка показываются в настройках; на сервере нет .git, поэтому пишем их в файл
-for f in server/src/statements/*.ts; do echo "$(basename "$f") $(git log -1 --format=%cI -- "$f")"; done > server/statements-build.txt
-trap 'rm -f server/statements-build.txt' EXIT
+(cd server && npx tsx src/statements/version.ts) > server/statements-build.json
+trap 'rm -f server/statements-build.json' EXIT
 
 tar czf - --exclude=.git --exclude=node_modules --exclude=dist --exclude=data --exclude=.env --exclude=.claude --exclude=notepad --exclude='*.pdf' --exclude='*.db' . \
   | ssh "$TARGET" 'tar xzf - -C /opt/monzoid --no-same-owner'

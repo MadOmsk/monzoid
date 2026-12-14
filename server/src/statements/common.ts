@@ -3,13 +3,17 @@ import { createHash } from 'node:crypto';
 export type Bank = 'kaspi' | 'freedom' | 'halyk' | 'alfa' | 'sber';
 
 /** Какие выписки умеет разбирать сервер: показывается в настройках и в сообщениях бота. */
-/** `source`: файл разбора банка, по нему в настройках показывается дата обновления разбора. */
-export const BANKS: { id: Bank; name: string; title: string; formats: string; source: string }[] = [
-  { id: 'kaspi', name: 'Kaspi', title: 'Kaspi Gold', formats: 'выписка Kaspi Gold', source: 'parse.ts' },
-  { id: 'freedom', name: 'Freedom', title: 'Freedom Bank', formats: 'выписка по карте', source: 'parse.ts' },
-  { id: 'halyk', name: 'Halyk', title: 'Halyk Bank', formats: 'выписка по карточному счёту, в том числе мультивалютному', source: 'halyk.ts' },
-  { id: 'sber', name: 'Сбер', title: 'СберБанк', formats: 'выписка по счёту дебетовой или кредитной карты из СберБанк Онлайн', source: 'sber.ts' },
-  { id: 'alfa', name: 'Альфа', title: 'Альфа-Банк', formats: 'выписка по текущему счёту', source: 'alfa.ts' },
+/**
+ * `sources`: файлы разбора банка (в том числе прежние имена); по их истории в git в настройках показывается,
+ * когда менялся разбор этого банка. `ignore`: коммиты, которые трогали эти файлы, но не меняли разбор банка
+ * (перенос кода, общие правки). Если правка не меняет разбор банка, добавь её сюда.
+ */
+export const BANKS: { id: Bank; name: string; title: string; formats: string; sources: string[]; ignore: string[] }[] = [
+  { id: 'kaspi', name: 'Kaspi', title: 'Kaspi Gold', formats: 'выписка Kaspi Gold', sources: ['parse.ts'], ignore: ['c3b07d1', '452b711'] },
+  { id: 'freedom', name: 'Freedom', title: 'Freedom Bank', formats: 'выписка по карте', sources: ['parse.ts'], ignore: ['c3b07d1', '452b711'] },
+  { id: 'halyk', name: 'Halyk', title: 'Halyk Bank', formats: 'выписка по карточному счёту, в том числе мультивалютному', sources: ['halyk.ts', 'banks.ts'], ignore: ['452b711'] },
+  { id: 'sber', name: 'Сбер', title: 'СберБанк', formats: 'выписка по счёту дебетовой или кредитной карты из СберБанк Онлайн', sources: ['sber.ts', 'banks.ts'], ignore: ['452b711'] },
+  { id: 'alfa', name: 'Альфа', title: 'Альфа-Банк', formats: 'выписка по текущему счёту', sources: ['alfa.ts', 'banks.ts'], ignore: ['452b711'] },
 ];
 
 /** «Kaspi Gold, Freedom Bank, …» для подсказок бота и ошибок */

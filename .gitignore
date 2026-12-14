@@ -13,4 +13,4 @@ notepad/
 .claude/launch.json
 CLAUDE.local.md
 # Пишет deploy.sh при выкладке
-server/statements-build.txt
+server/statements-build.json
