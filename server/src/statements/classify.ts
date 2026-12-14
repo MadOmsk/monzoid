@@ -50,7 +50,7 @@ export function suggestActions(rows: StatementRow[], members: { userId: number; 
   const used = new Set<string>();
 
   for (const row of rows) {
-    if (/Между своими счетами/i.test(row.details)) {
+    if (/Между своими счетами|Автоконвертация между своими|перевод между счетами/i.test(row.details)) {
       out.set(row.hash, { action: 'skip', hint: 'Перевод между своими счетами' });
       used.add(row.hash);
     }
@@ -103,7 +103,7 @@ export function suggestActions(rows: StatementRow[], members: { userId: number; 
     if (used.has(row.hash)) continue;
     if (row.amount > 0) {
       if (isRefund(row)) out.set(row.hash, { action: 'expense', hint: 'Возврат: уменьшит расход по фонду' });
-      else if (/С карты другого банка/i.test(row.details))
+      else if (/С карты другого банка/i.test(row.details) || /с карты другого банка/i.test(row.op))
         out.set(row.hash, { action: 'skip', hint: 'Пополнение с другой карты: встречной суммы нет, проверь' });
       else out.set(row.hash, { action: 'income', hint: 'Поступление: проверь, что это действительно доход' });
       continue;

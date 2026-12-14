@@ -1,7 +1,7 @@
 import { all, get, type Db } from './db.js';
 import { reminderAction } from './notify.js';
 import { assignLedger, describe, enqueueStatement, queued } from './queue.js';
-import { parseStatement, StatementError, type ParsedStatement } from './statements/parse.js';
+import { BANK_LIST, parseStatement, StatementError, type ParsedStatement } from './statements/parse.js';
 
 /**
  * Бот принимает выписки в личке и ставит их в очередь базы. Обработка (разбор по фондам) только в приложении.
@@ -12,7 +12,7 @@ const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const POLL_SECONDS = 50;
 const RETRY_MS = 5000;
 
-const HELP = 'Пришли сюда PDF-выписку Kaspi Gold или Freedom Bank. Я разберу её и поставлю в очередь, а обработать её можно в приложении кнопкой «Обработать» на главном экране.';
+const HELP = `Пришли сюда PDF-выписку банка (${BANK_LIST}). Я разберу её и поставлю в очередь, а обработать её можно в приложении кнопкой «Обработать» на главном экране.`;
 
 interface TgUser {
   id: number;
@@ -89,7 +89,7 @@ ${result}`);
   }
   const name = doc.file_name ?? 'выписка.pdf';
   if (doc.mime_type !== 'application/pdf' && !/\.pdf$/i.test(name)) {
-    await io.send(chat, 'Это не PDF. Пришли выписку Kaspi Gold или Freedom Bank в PDF.');
+    await io.send(chat, `Это не PDF. Пришли выписку банка в PDF (${BANK_LIST}).`);
     return;
   }
   if ((doc.file_size ?? 0) > MAX_FILE_BYTES) {
@@ -110,7 +110,7 @@ ${result}`);
   try {
     parsed = await (io.parse ?? parseStatement)(await io.download(doc.file_id));
   } catch (e) {
-    await io.send(chat, e instanceof StatementError ? `Не получилось прочитать выписку: ${e.message}` : 'Не получилось прочитать выписку. Проверь, что это PDF из Kaspi Gold или Freedom Bank.');
+    await io.send(chat, e instanceof StatementError ? `Не получилось прочитать выписку: ${e.message}` : `Не получилось прочитать выписку. Проверь, что это PDF одного из банков: ${BANK_LIST}.`);
     if (!(e instanceof StatementError)) console.error('Бот: выписка не разобрана', e);
     return;
   }

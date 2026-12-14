@@ -6,6 +6,10 @@ set -euo pipefail
 TARGET="${1:?Укажи сервер: bash deploy/deploy.sh root@server}"
 cd "$(dirname "$0")/.."
 
+# Дата сборки разбора выписок показывается в настройках; на сервере нет .git, поэтому пишем её в файл
+git log -1 --format=%cI -- server/src/statements > server/statements-build.txt
+trap 'rm -f server/statements-build.txt' EXIT
+
 tar czf - --exclude=.git --exclude=node_modules --exclude=dist --exclude=data --exclude=.env --exclude=.claude --exclude=notepad --exclude='*.pdf' --exclude='*.db' . \
   | ssh "$TARGET" 'tar xzf - -C /opt/monzoid --no-same-owner'
 

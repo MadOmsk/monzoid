@@ -3,14 +3,14 @@ import { DomainError } from './domain.js';
 import { createImportFromRows } from './imports.js';
 import type { MarketSource } from './market.js';
 import type { FundSuggester } from './statements/ai.js';
-import type { ParsedStatement, StatementRow } from './statements/parse.js';
+import { BANKS, type ParsedStatement, type StatementRow } from './statements/parse.js';
 
 /**
  * Очередь выписок, присланных боту. Файл не хранится: при получении он сразу разбирается, в очередь идут операции.
  * Пока база не выбрана (у человека их несколько), ledger_id пустой. Обработка в приложении создаёт обычную выписку на проверку.
  */
 
-const BANK_NAMES: Record<string, string> = { kaspi: 'Kaspi Gold', freedom: 'Freedom Bank' };
+const BANK_TITLES: Record<string, string> = Object.fromEntries(BANKS.map((b) => [b.id, b.title]));
 
 export interface QueuedStatement {
   id: number;
@@ -103,7 +103,7 @@ function day(iso: string): string {
 
 /** «Kaspi Gold по карте *1234 за 01.10.2026–31.10.2026» */
 export function describe(item: Pick<QueuedStatement, 'bank' | 'account' | 'dateFrom' | 'dateTo'>): string {
-  const bank = BANK_NAMES[item.bank] ?? item.bank;
+  const bank = BANK_TITLES[item.bank] ?? item.bank;
   const card = item.account ? ` по карте *${item.account}` : '';
   const period = !item.dateFrom ? ' без операций' : item.dateFrom === item.dateTo ? ` за ${day(item.dateFrom)}` : ` за ${day(item.dateFrom)}–${day(item.dateTo!)}`;
   return `${bank}${card}${period}`;
