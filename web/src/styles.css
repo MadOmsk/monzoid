@@ -273,6 +273,10 @@ fieldset.plain { display: contents; border: 0; padding: 0; margin: 0; min-width:
 .check-row { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; background: var(--card); border-radius: 14px; }
 .check-row input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; padding: 0; accent-color: var(--accent); }
 .section-link { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 13px 14px; font-weight: 500; background: var(--card); border-radius: 14px; }
+.app-version { text-align: center; margin: 20px 0 8px; }
+.release h3 { margin-top: 4px; }
+.release ul { margin: 0 0 14px; padding-left: 20px; list-style: disc; }
+.release li { margin: 3px 0; }
 .adjustments-table tr.clickable { cursor: pointer; }
 .adjustments-table thead th:nth-child(2) { text-align: left; }
 .adjustments-table td.wrap-cell { white-space: normal; text-align: left; overflow-wrap: anywhere; min-width: 140px; }
