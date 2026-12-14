@@ -55,17 +55,17 @@ export function splitFund(name: string): { emoji?: string; name: string } {
   return label === name ? { name } : { emoji: label.slice(0, label.length - name.length - 1), name };
 }
 
-/** Фонд как строка выбора: справа остаток плана за месяц, под ним сколько всего в фонде с этим месяцем. */
+/** Фонд как строка выбора, как на странице «Фонды»: справа остаток плана за месяц, под ним сколько в фонде (запас). */
 export function fundOption<T extends string | number>(id: T, name: string, month?: MonthFund): PickOption<T> {
   const { emoji, name: title } = splitFund(name);
   const base = { id, name: title, emoji: emoji ?? '◦' };
   if (!month) return base;
   return {
     ...base,
-    note: month.planned ? `план ${money(month.planned)}` : 'без плана в месяце',
+    note: month.planned || month.spent ? `${money(month.spent)} из ${money(month.planned)}` : 'без плана в месяце',
     balance: money(month.delta),
     balanceTone: tone(month.delta),
-    balanceNote: `всего ${money(month.balanceAfter)}`,
+    balanceNote: `в фонде ${money(month.envelope)}`,
   };
 }
 

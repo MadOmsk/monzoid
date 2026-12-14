@@ -96,7 +96,7 @@ export function Segmented<T extends string>({ value, options, onChange, subtabs 
 
 /**
  * Выбор фонда списком снизу, как счёт в банковском приложении. С base у каждого фонда виден
- * остаток плана за месяц ym (по умолчанию текущий) и сколько всего в фонде.
+ * остаток плана за месяц ym (по умолчанию текущий) и сколько в фонде, как на странице «Фонды».
  */
 export function FundTiles({ funds, value, placeholder, allLabel, base, ym, onChange }: {
   funds: { id: number; name: string }[];
