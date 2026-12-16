@@ -350,6 +350,10 @@ export function openDb(path: string): Db {
   if (!all<{ name: string }>(db, 'PRAGMA table_info(reminders)').some((c) => c.name === 'due_time')) {
     db.exec('ALTER TABLE reminders ADD COLUMN due_time TEXT');
   }
+  // Время оплаты по расписанию серии, если этот раз перенесён на другое время (NULL: как due_time)
+  if (!all<{ name: string }>(db, 'PRAGMA table_info(reminders)').some((c) => c.name === 'series_time')) {
+    db.exec('ALTER TABLE reminders ADD COLUMN series_time TEXT');
+  }
   // Платёж в валюте: из вклада в валюте pot_id, units единиц валюты (сумма в основной валюте тогда пустая,
   // она считается при подтверждении по курсу на дату)
   if (!all<{ name: string }>(db, 'PRAGMA table_info(reminders)').some((c) => c.name === 'pot_id')) {
