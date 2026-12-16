@@ -77,7 +77,7 @@ function nextDue(due: string, repeat: Repeat, anchorDay: number): string {
 export function scheduleNext(db: Db, reminderId: number): void {
   const r = get<{ ledger_id: number; user_id: number; comment: string; amount: number | null; fund_id: number | null; repeat: Repeat | null; series_due: string; remind_offset: number; anchor_day: number; due_time: string | null; pot_id: number | null; units: number | null }>(
     db,
-    'SELECT ledger_id, user_id, comment, amount, fund_id, repeat, series_due, remind_offset, anchor_day, due_time, pot_id, units FROM reminders WHERE id = ?',
+    'SELECT ledger_id, user_id, comment, amount, fund_id, repeat, series_due, remind_offset, anchor_day, COALESCE(series_time, due_time) due_time, pot_id, units FROM reminders WHERE id = ?',
     reminderId,
   );
   if (!r?.repeat) return;

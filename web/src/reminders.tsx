@@ -192,6 +192,10 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
   const [amount, setAmount] = useState(reminder?.units ? String(reminder.units).replace('.', ',') : reminder?.amount ? toInput(reminder.amount) : '');
   const [fund, setFund] = useState<number | ''>(reminder?.fundId ?? '');
   const [period, setPeriod] = useState<Period>(reminder?.repeat ?? 'once');
+  // У повторяющегося платежа переносится только этот раз, если не выбрано менять всё расписание
+  const [scope, setScope] = useState<'one' | 'series'>('one');
+  const onlyThis = !!reminder?.repeat && scope === 'one';
+  const shownPeriod: Period = onlyThis ? 'once' : period;
   const [date, setDate] = useState(startDate);
   const [weekday, setWeekday] = useState(new Date(`${startDate}T12:00`).getDay());
   const [monthDay, setMonthDay] = useState(reminder?.anchorDay ?? Number(startDate.slice(8, 10)));
@@ -207,16 +211,25 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
 
   const beforeMin = mode === 'custom' ? Math.max(0, Math.round(Number(customN) || 0)) * customUnit : mode === 'preset' ? before : 0;
   // Если в расписании ничего не меняли, остаётся текущий раз (в том числе уже наступивший)
-  const sameSchedule = !!reminder && period === (reminder.repeat ?? 'once') && time === startTime && mode !== 'exact' && beforeMin === oldBefore
+  const sameSchedule = !!reminder && !onlyThis && period === (reminder.repeat ?? 'once') && time === startTime && mode !== 'exact' && beforeMin === oldBefore
     && (period === 'once' ? date === startDate : period === 'week' ? weekday === new Date(`${startDate}T12:00`).getDay() : monthDay === (reminder.anchorDay ?? Number(startDate.slice(8, 10))));
-  const dueDate = period === 'once' ? date : sameSchedule ? startDate : nextDue(period, weekday, monthDay, time, beforeMin);
-  const remindAt = mode === 'exact' && period === 'once' ? new Date(exact).getTime() : dueMoment(dueDate, time) - beforeMin * 60_000;
+  const dueDate = shownPeriod === 'once' ? date : sameSchedule ? startDate : nextDue(period, weekday, monthDay, time, beforeMin);
+  const remindAt = mode === 'exact' && shownPeriod === 'once' ? new Date(exact).getTime() : dueMoment(dueDate, time) - beforeMin * 60_000;
 
   async function save() {
     const value = amount.trim() ? (pot ? parseUnits(amount) : parseMoney(amount)) : null;
     if (value !== null && !(value > 0)) return setError('Сумма должна быть больше нуля или пустой.');
     if (pot && value === null) return setError(`Укажи сумму в ${payPot ? symbol(payPot.currency) : 'валюте'}.`);
     if (!date || !time || !remindAt) return setError('Укажи дату и время.');
+    if (onlyThis) {
+      try {
+        await api.post(`${base}/reminders/${reminder.id}/move`, { dueDate, dueTime: time, remindAt });
+        onClose();
+      } catch (e) {
+        setError((e as Error).message);
+      }
+      return;
+    }
     const money = pot ? { amount: null, potId: pot, units: value } : { amount: value, potId: null, units: null };
     const body = { comment, ...money, fundId: fund === '' ? null : fund, dueDate, dueTime: time, remindAt, repeat: period === 'once' ? null : period, ...(period === 'month' ? { anchorDay: monthDay } : {}) };
     try {
@@ -243,6 +256,17 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
           </div>
         </div>
       )}
+      {reminder?.repeat && (
+        <Segmented<'one' | 'series'> value={scope} options={[['one', 'Только этот раз'], ['series', 'Всё расписание']]} onChange={(v) => {
+          setScope(v);
+          // Перенос одного раза начинается с его текущей даты; точное время напоминания есть только у разового
+          if (v === 'one') setDate(startDate);
+          else if (mode === 'exact') setMode('preset');
+        }} />
+      )}
+      {onlyThis ? (
+        <p className="muted small">Сдвинется только платёж {dayMonth(startDate)}, дальше {scheduleText(reminder)} по-прежнему.</p>
+      ) : (<>
       <Field label="За что">
         <input value={comment} maxLength={300} placeholder="Садик" onChange={(e) => setComment(e.target.value)} />
       </Field>
@@ -264,20 +288,22 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
         <FundTiles base={base} funds={funds?.filter((f) => !f.archived) ?? []} allLabel="Выберу при подтверждении" value={fund} onChange={(id) => setFund(id ?? '')} />
       </Field>
 
+      </>)}
+
       <h2>Когда оплатить</h2>
-      <Segmented<Period> value={period} options={[['once', 'Один раз'], ['week', 'Каждую неделю'], ['month', 'Каждый месяц']]} onChange={(p) => { setPeriod(p); if (p !== 'once' && mode === 'exact') setMode('preset'); }} />
+      {!onlyThis && <Segmented<Period> value={period} options={[['once', 'Один раз'], ['week', 'Каждую неделю'], ['month', 'Каждый месяц']]} onChange={(p) => { setPeriod(p); if (p !== 'once' && mode === 'exact') setMode('preset'); }} />}
       <div className="range-row">
-        {period === 'once' && (
+        {shownPeriod === 'once' && (
           <Field label="Дата"><DateInput value={date} min={reminder ? undefined : ymd(new Date())} onChange={setDate} /></Field>
         )}
-        {period === 'week' && (
+        {shownPeriod === 'week' && (
           <Field label="День недели">
             <Select value={weekday} onChange={(v: string) => setWeekday(Number(v))}>
               {WEEKDAYS.map(([d, name]) => <option key={d} value={d}>{name}</option>)}
             </Select>
           </Field>
         )}
-        {period === 'month' && (
+        {shownPeriod === 'month' && (
           <Field label="Число">
             <Select value={monthDay} onChange={(v: string) => setMonthDay(Number(v))}>
               {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d === 31 ? '31 (или последний день)' : d}</option>)}
@@ -294,7 +320,7 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
       }}>
         {BEFORE.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
         <option value="custom">Своё: за …</option>
-        {period === 'once' && <option value="exact">В конкретную дату и время</option>}
+        {shownPeriod === 'once' && <option value="exact">В конкретную дату и время</option>}
       </Select>
       {mode === 'custom' && (
         <div className="inline-form">
@@ -305,11 +331,11 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
           </Select>
         </div>
       )}
-      {mode === 'exact' && period === 'once' && <DateInput withTime label="Когда напомнить" value={exact} onChange={setExact} />}
+      {mode === 'exact' && shownPeriod === 'once' && <DateInput withTime label="Когда напомнить" value={exact} onChange={setExact} />}
 
       <p className="muted small">
         {remindAt ? <>Ближайшая оплата {dayMonth(dueDate)} в {time}, напомню {whenText(remindAt)}.</> : 'Укажи дату и время.'}
-        {period !== 'once' && ' Следующий платёж появится сам после подтверждения или пропуска.'}
+        {shownPeriod !== 'once' && ' Следующий платёж появится сам после подтверждения или пропуска.'}
         {remindAt && remindAt <= Date.now() && ' Напоминание уже в прошлом: платёж сразу появится в «Операциях».'}
       </p>
       <Button primary onClick={save}>{reminder ? 'Сохранить' : 'Запланировать'}</Button>

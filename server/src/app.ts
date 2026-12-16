@@ -105,6 +105,11 @@ const BulkBody = z.object({
   recalc: z.boolean().default(false),
 });
 
+const ReminderMove = z.object({
+  dueDate: Day,
+  remindAt: z.number().int().positive(),
+  dueTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().default(null),
+});
 const ReminderBody = z.object({
   comment: z.string().trim().min(1, 'Напиши, за что платёж').max(300),
   amount: Money.positive().nullable().default(null),
@@ -1191,11 +1196,27 @@ export function buildApp(options: AppOptions) {
     const f = reminderFields(ledgerId, body);
     const res = run(
       db,
-      `UPDATE reminders SET comment = ?, amount = ?, fund_id = ?, due_date = ?, remind_at = ?, repeat = ?, series_due = ?, remind_offset = ?, anchor_day = ?, due_time = ?, pot_id = ?, units = ?,
+      `UPDATE reminders SET comment = ?, amount = ?, fund_id = ?, due_date = ?, remind_at = ?, repeat = ?, series_due = ?, remind_offset = ?, anchor_day = ?, due_time = ?, series_time = NULL, pot_id = ?, units = ?,
          status = CASE WHEN ? > ? THEN 'scheduled' ELSE status END
        WHERE id = ? AND ledger_id = ? AND user_id = ? AND status <> 'done' AND inactive_at IS NULL`,
       body.comment, f.amount, body.fundId, body.dueDate, body.remindAt, body.repeat, ...Object.values(seriesFields(body.dueDate, body.remindAt, body.anchorDay)), body.dueTime, f.potId, f.units,
       body.remindAt, Date.now(), Number((req.params as any).id), ledgerId, userId,
+    );
+    if (!res.changes) throw new DomainError('Платёж не найден', 404);
+    return { ok: true };
+  });
+
+  // Перенос одного раза повторяющегося платежа: меняются дата, время и напоминание этого раза,
+  // плановая дата и время серии остаются, следующий раз встанет по расписанию
+  app.post(`${L}/reminders/:id/move`, async (req) => {
+    const { ledgerId, userId } = access(req);
+    const body = ReminderMove.parse(req.body);
+    const res = run(
+      db,
+      `UPDATE reminders SET due_date = ?, due_time = ?, remind_at = ?, series_time = COALESCE(series_time, due_time),
+         status = CASE WHEN ? > ? THEN 'scheduled' ELSE status END
+       WHERE id = ? AND ledger_id = ? AND user_id = ? AND status <> 'done' AND inactive_at IS NULL`,
+      body.dueDate, body.dueTime, body.remindAt, body.remindAt, Date.now(), Number((req.params as any).id), ledgerId, userId,
     );
     if (!res.changes) throw new DomainError('Платёж не найден', 404);
     return { ok: true };

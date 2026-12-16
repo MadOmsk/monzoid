@@ -493,6 +493,25 @@ describe('участники', () => {
     expect((await list()).map((r: any) => r.comment)).toEqual(['Уборка']);
   });
 
+  it('перенос одного раза повторяющегося платежа: следующий раз по расписанию и в прежнее время', async () => {
+    const ctx = setup();
+    const { base, fund } = await withMember(ctx);
+    const list = async () => (await ctx.call(1, 'GET', `${base}/reminders`)).body;
+    const remindAt = Date.parse('2026-10-24T04:00:00Z');
+    const id = (await ctx.call(1, 'POST', `${base}/reminders`, { comment: 'Садик', amount: k(48_000), fundId: fund('Еда'), dueDate: '2026-10-25', dueTime: '10:00', remindAt, repeat: 'month' })).body.id;
+    // Этот раз на 28-е в 18:00, напоминание 28-го утром
+    const moved = Date.parse('2026-10-28T03:00:00Z');
+    expect((await ctx.call(1, 'POST', `${base}/reminders/${id}/move`, { dueDate: '2026-10-28', dueTime: '18:00', remindAt: moved })).status).toBe(200);
+    expect((await list())[0]).toEqual(expect.objectContaining({ id, dueDate: '2026-10-28', dueTime: '18:00', remindAt: moved, repeat: 'month', amount: k(48_000) }));
+    // Чужой платёж не переносится
+    expect((await ctx.call(2, 'POST', `${base}/reminders/${id}/move`, { dueDate: '2026-10-29', dueTime: null, remindAt: moved })).status).toBe(404);
+    // Второй перенос не теряет время серии
+    await ctx.call(1, 'POST', `${base}/reminders/${id}/move`, { dueDate: '2026-10-29', dueTime: '19:00', remindAt: moved });
+    await ctx.call(1, 'POST', `${base}/reminders/${id}/skip`, {});
+    const [nov] = await list();
+    expect(nov).toEqual(expect.objectContaining({ dueDate: '2026-11-25', dueTime: '10:00', remindAt: Date.parse('2026-11-24T04:00:00Z'), repeat: 'month' }));
+  });
+
   it('операции за конкретный день', async () => {
     const ctx = setup();
     const { base, fund } = await withMember(ctx);
