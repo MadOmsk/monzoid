@@ -451,6 +451,8 @@ export interface SentImport {
   posted: number;
   skipped: number;
   pending: number;
+  /** Удалённый черновик: ничего не внесено, вернуть можно на проверку */
+  cancelled: boolean;
 }
 export interface IncomeCategoryOption {
   category: string;

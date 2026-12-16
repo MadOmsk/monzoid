@@ -12,7 +12,7 @@ import { affectsTotals, changeDates, listChanges, logChange, requestChanges, rev
 import { BACKUP_INTERVALS, backupSettings, sendBackup, updateBackupSettings, type DocumentSender } from './backup.js';
 import { assertWritable, buildReports, closeMonth, createVirtualMember, DomainError, ensurePlans, hiddenFundIds, isClosed, isVirtual, leaveLedger, leavePreview, memberDebts, mergeVirtualMember, paceAlerts, reopenMonth, stopCredits, syncCredits, ymOf } from './domain.js';
 import { applyDecisions, cancelImport, createImport, getImport, listOpenImports, listSentImports, revertImport, saveDraft, type UploadedFile } from './imports.js';
-import { listQueue, processQueue, removeQueued } from './queue.js';
+import { listQueue, listRemoved, processQueue, removeQueued, restoreQueued } from './queue.js';
 import { listNotices } from './notifications.js';
 import { syncProceeds } from './proceeds.js';
 import { interestReminders, nextInterest, PAYOUTS, saveDeposit, type InterestTo, type Payout } from './interest.js';
@@ -1965,6 +1965,17 @@ export function buildApp(options: AppOptions) {
   app.post(`${L}/queue/process`, async (req) => {
     const { ledgerId, userId, isAdmin } = access(req);
     return { id: await processQueue(db, suggestFunds, ledgerId, userId, isAdmin, options.market) };
+  });
+
+  app.get(`${L}/queue/removed`, async (req) => {
+    const { ledgerId, userId, isAdmin } = access(req);
+    return listRemoved(db, ledgerId, userId, isAdmin);
+  });
+
+  app.post(`${L}/queue/:id/restore`, async (req) => {
+    const { ledgerId, userId, isAdmin } = access(req);
+    restoreQueued(db, ledgerId, Number((req.params as any).id), userId, isAdmin);
+    return { ok: true };
   });
 
   app.delete(`${L}/queue/:id`, async (req) => {

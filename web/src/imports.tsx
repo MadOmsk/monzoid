@@ -439,7 +439,7 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
   async function cancelAll() {
     const checked = done.length + skipped.filter((r) => drafts[r.id].confirmed).length;
     const progress = checked ? ` Уже проверено: ${checked}, эти решения сохранятся в черновике.` : '';
-    if (!(await confirmAction(`Удалить черновик выписки? Все операции (${rows.length}) будут пропущены, в учёт ничего не попадёт.${progress} Вернуть выписку на проверку можно в «Ещё → Отправленные выписки».`))) return;
+    if (!(await confirmAction(`Удалить черновик выписки? Все операции (${rows.length}) будут пропущены, в учёт ничего не попадёт.${progress} Вернуть выписку на проверку можно в «Бюджет → Отправленные выписки».`))) return;
     setSending(true);
     try {
       if (!(await saveNow())) throw new Error('Черновик не сохранился, проверь связь и попробуй ещё раз.');
@@ -829,7 +829,7 @@ export function StatementQueue({ base, userId, onImport }: { base: string; userI
   }
 
   async function remove(q: QueuedStatement) {
-    if (!(await confirmAction('Убрать выписку из очереди? Операции из неё не попадут в учёт.'))) return;
+    if (!(await confirmAction('Убрать выписку из очереди? Операции из неё не попадут в учёт. Вернуть её можно в «Бюджет → Отправленные выписки».'))) return;
     try {
       await api.del(`${base}/queue/${q.id}`);
       await reload();
@@ -864,11 +864,15 @@ export function StatementQueue({ base, userId, onImport }: { base: string; userI
 /** Последние отправленные выписки: отправку можно отменить, тогда операции уйдут из учёта, а выписка вернётся в черновик. */
 export function SentImports({ base, onChanged }: { base: string; onChanged: () => Promise<void> }) {
   const { data, error: loadError, reload } = useLoad<SentImport[]>(`${base}/imports/sent`);
+  const { data: removed, reload: reloadRemoved } = useLoad<(QueuedStatement & { removedAt: string })[]>(`${base}/queue/removed`);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
   async function revert(b: SentImport) {
-    if (!(await confirmAction(`Отменить отправку? ${b.posted} операций уйдут из учёта, а выписка вернётся в черновик с теми же решениями.`))) return;
+    const question = b.cancelled
+      ? `Вернуть удалённый черновик на проверку? Операций: ${b.skipped}.`
+      : `Отменить отправку? ${b.posted} операций уйдут из учёта, а выписка вернётся в черновик. Правки этих операций после отправки сохранятся в черновике.`;
+    if (!(await confirmAction(question))) return;
     try {
       if ((await withRecalc((recalc) => api.post(`${base}/imports/${b.id}/revert`, { recalc }))) === null) return;
       setError(null);
@@ -879,25 +883,74 @@ export function SentImports({ base, onChanged }: { base: string; onChanged: () =
     }
   }
 
+  async function restore(id: number) {
+    try {
+      await api.post(`${base}/queue/${id}/restore`);
+      setError(null);
+      setDone('Выписка снова в очереди. Обработать её можно на экране «Месяц».');
+      await Promise.all([reloadRemoved(), onChanged()]);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const sent = data?.filter((b) => !b.cancelled) ?? [];
+  const cancelled = data?.filter((b) => b.cancelled) ?? [];
+  const files = (b: SentImport) => <small className="muted sent-files">{b.files.length === 1 ? b.files[0] : `${b.files.length} файла`}</small>;
+
   return (
     <>
-      <p className="muted small">Последние выписки, отправленные в учёт. Отмена отправки снимает их операции из учёта и возвращает выписку в черновик с теми же решениями.</p>
+      <p className="muted small">Выписки, отправленные в учёт. Отмена отправки снимает их операции из учёта и возвращает выписку в черновик; правки операций после отправки сохраняются.</p>
       {(error || loadError) && <Banner kind="error">{error ?? loadError}</Banner>}
       {done && <Banner kind="ok">{done}</Banner>}
       {!data && !loadError && <Spinner />}
-      {data?.length === 0 && <p className="muted">Отправленных выписок пока нет.</p>}
-      {!!data?.length && (
+      {data && sent.length === 0 && <p className="muted">Отправленных выписок пока нет.</p>}
+      {sent.length > 0 && (
         <ul className="queue-list">
-          {data.map((b) => (
+          {sent.map((b) => (
             <li key={b.id}>
               <span>
                 Отправлена {shortDay(b.sentAt.slice(0, 10))}: внесено {b.posted}{b.skipped > 0 && `, пропущено ${b.skipped}`}
-                <small className="muted sent-files">{b.files.length === 1 ? b.files[0] : `${b.files.length} файла`}</small>
+                {files(b)}
               </span>
               <button type="button" className="link" onClick={() => void revert(b)}>Вернуть в черновик</button>
             </li>
           ))}
         </ul>
+      )}
+      {cancelled.length > 0 && (
+        <>
+          <b>Удалённые черновики</b>
+          <ul className="queue-list">
+            {cancelled.map((b) => (
+              <li key={b.id}>
+                <span>
+                  Удалён {shortDay(b.sentAt.slice(0, 10))}: операций {b.skipped}
+                  {files(b)}
+                </span>
+                <button type="button" className="link" onClick={() => void revert(b)}>Вернуть</button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {!!removed?.length && (
+        <>
+          <b>Убраны из очереди бота</b>
+          <ul className="queue-list">
+            {removed.map((q) => (
+              <li key={q.id}>
+                <span>
+                  {BANK_TITLES[q.bank] ?? q.bank}{q.account && ` *${q.account}`}
+                  <small className="muted">
+                    {' '}· {q.dateFrom && q.dateTo && (q.dateFrom === q.dateTo ? shortDay(q.dateFrom) : `${shortDay(q.dateFrom)}–${shortDay(q.dateTo)}`)} · {q.count} опер.
+                  </small>
+                </span>
+                <button type="button" className="link" onClick={() => void restore(q.id)}>Вернуть в очередь</button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </>
   );
