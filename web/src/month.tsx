@@ -22,7 +22,7 @@ function localDay(utc: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function PaceBanner({ alerts }: { alerts: PaceAlert[] }) {
+function PaceBanner({ alerts }: { alerts: PaceAlert[] }) {
   if (!alerts.length) return null;
   return (
     <Banner kind="warn">
@@ -128,6 +128,7 @@ export function MonthScreen({ view = 'month', base, userId, ym, currentYm, onYm,
   if (view === 'funds') {
     return (
       <>
+        <PaceBanner alerts={data.paceAlerts} />
         {fundsShown.length === 0 && (
           <p className="muted">В этом месяце ещё нет плана. {isAdmin ? 'Задай лимиты по фондам.' : 'Его задаёт администратор.'}</p>
         )}
@@ -201,7 +202,6 @@ export function MonthScreen({ view = 'month', base, userId, ym, currentYm, onYm,
         </button>
       )}
 
-      <PaceBanner alerts={data.paceAlerts} />
       {actionsOnTop && monthActions}
 
       {totals && (
