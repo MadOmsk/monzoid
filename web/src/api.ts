@@ -26,6 +26,20 @@ export function reloadAll() {
   reloaders.forEach((reload) => void reload());
 }
 
+// Вернулись в приложение (например, из чата с ботом, куда отправили выписку): данные могли измениться, перечитываем
+let hiddenAt = 0;
+function onReturn() {
+  if (hiddenAt && Date.now() - hiddenAt > 2000) reloadAll();
+  hiddenAt = 0;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt ||= Date.now();
+  else onReturn();
+});
+// Свёрнутое в Telegram приложение может не получать visibilitychange
+tg?.onEvent?.('deactivated', () => (hiddenAt ||= Date.now()));
+tg?.onEvent?.('activated', onReturn);
+
 async function request<T>(method: string, url: string, body?: unknown, form?: FormData, keepalive = false): Promise<T> {
   const res = await fetch(`/api${url}`, {
     method,
