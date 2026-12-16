@@ -6,9 +6,9 @@ import { StatementQueue } from './imports';
 import { Banner, Button, Header, Spinner } from './ui';
 
 function paceText(a: PaceAlert): string {
-  if (a.left <= 0) return `лимит уже исчерпан: потрачено ${money(a.spent)} из ${money(a.planned)}`;
+  if (a.left <= 0) return `Лимит уже исчерпан, потрачено ${money(a.spent)} из ${money(a.planned)}`;
   const forecast = a.runOutDay !== null && a.runOutDay <= a.day + a.daysLeft ? `, в таком темпе кончится примерно ${a.runOutDay} числа` : '';
-  return `осталось ${money(a.left)} на ${a.daysLeft} ${dayWord(a.daysLeft)}, по плану на них ${money(a.need)}${forecast}`;
+  return `Осталось ${money(a.left)} на ${a.daysLeft} ${dayWord(a.daysLeft)}, по плану на них ${money(a.need)}${forecast}`;
 }
 
 function dayWord(n: number): string {
@@ -28,7 +28,7 @@ export function PaceBanner({ alerts }: { alerts: PaceAlert[] }) {
     <Banner kind="warn">
       <b>Тратится быстрее нормы</b>
       <ul className="pace-list">
-        {alerts.map((a) => <li key={a.fundId}>{a.name}: {paceText(a)}</li>)}
+        {alerts.map((a) => <li key={a.fundId}><b>{a.name}</b><span>{paceText(a)}</span></li>)}
       </ul>
     </Banner>
   );
