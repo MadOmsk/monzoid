@@ -205,7 +205,9 @@ export function buildApp(options: AppOptions) {
   app.addHook('onRequest', async (req) => {
     if (options.market && options.marketRetry && req.method === 'GET' && req.url.startsWith('/api/ledgers/')) void freshenMarket(db, options.market);
   });
-  app.addHook('onSend', async (_req, reply, payload) => {
+  app.addHook('onSend', async (req, reply, payload) => {
+    // Данные API не кешируются: иначе WebView Telegram может показать старые цифры после записи
+    if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     const ids = requestChanges.getStore();
     if (ids?.length && reply.statusCode < 400) reply.header('X-Change-Id', ids.join(','));
     return payload;

@@ -42,6 +42,16 @@ async function ledger(call: ReturnType<typeof setup>['call']) {
   return { base, fund };
 }
 
+describe('кеш', () => {
+  it('ответы API не кешируются', async () => {
+    const { app, call } = setup();
+    const { base } = await ledger(call);
+    const res = await app.inject({ method: 'GET', url: `${base}/summary?ym=2026-10`, headers: { 'x-dev-user': '1' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+});
+
 describe('начальный остаток вклада', () => {
   it('меняется в карточке вклада; закрытый первый месяц требует согласия на пересчёт', async () => {
     const { call } = setup();
