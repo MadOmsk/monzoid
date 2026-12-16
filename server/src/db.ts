@@ -511,6 +511,10 @@ export function openDb(path: string): Db {
     // locked: связи записей с выписками, проставленные при сверке блокнота. Не показываются в отправленных и не отменяются
     db.exec('ALTER TABLE import_batches ADD COLUMN locked INTEGER NOT NULL DEFAULT 0');
   }
+  if (!all<{ name: string }>(db, 'PRAGMA table_info(import_batches)').some((c) => c.name === 'draft_rev')) {
+    // Номер версии черновика: по нему устройство узнаёт, что черновик меняли на другом устройстве
+    db.exec('ALTER TABLE import_batches ADD COLUMN draft_rev INTEGER NOT NULL DEFAULT 0');
+  }
   const fundColumns = all<{ name: string }>(db, 'PRAGMA table_info(funds)');
   if (!fundColumns.some((c) => c.name === 'pace_alert')) {
     db.exec('ALTER TABLE funds ADD COLUMN pace_alert INTEGER NOT NULL DEFAULT 1');

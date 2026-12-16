@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, confirmAction, useLoad, withRecalc, type Fund, type ImportBatch, type ImportRow, type IncomeCategoryOption, type Member, type QueuedStatement, type SentImport, type Tag } from './api';
-import { leaveForm, useUnsaved } from './back';
+import { api, ApiError, confirmAction, useLoad, withRecalc, type Fund, type ImportBatch, type ImportRow, type IncomeCategoryOption, type Member, type QueuedStatement, type SentImport, type Tag } from './api';
+import { leaveForm, useBack, useUnsaved } from './back';
 import { numberInput, amount, dayMonth, memberLabel, money, monthName, parseMoney, signed, symbol, toInput } from './format';
 import { TagPicker } from './tags';
 import { RefundPicker } from './entries';
@@ -141,48 +141,146 @@ function toDecision(row: ImportRow, d: Draft, drafts: Record<number, Draft>, row
   };
 }
 
+type SaveState = 'saved' | 'saving' | 'failed';
+
+const SAVE_DELAY_MS = 500;
+const RETRY_MS = 3000;
+
+/**
+ * Черновик проверки выписки и его сохранение на сервере.
+ * На сервер уходят только изменённые строки: два устройства (или владелец и администратор) не затирают решения друг друга.
+ * Если черновик меняли на другом устройстве, его строки подтягиваются сюда, кроме тех, что здесь ещё не сохранены.
+ * Неудачное сохранение повторяется само, при сворачивании приложения черновик дописывается сразу.
+ */
+function useDraftSync(base: string, batchId: number, data: ImportBatch | null, isAdmin: boolean) {
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const latest = useRef(drafts);
+  latest.current = drafts;
+  // Строка → её решение в JSON, каким оно сейчас лежит на сервере (или подсказка, если строку ещё не трогали)
+  const saved = useRef<Record<number, string>>({});
+  const rev = useRef<number | undefined>(undefined);
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [retry, setRetry] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [fatal, setFatal] = useState<string | null>(null);
+
+  const unsavedRows = (current: Record<number, Draft>) =>
+    Object.fromEntries(Object.entries(current).filter(([id, d]) => JSON.stringify(d) !== saved.current[Number(id)]));
+
+  // Загрузка и перечитывание: строки, которые здесь ещё не сохранены, остаются как есть
+  useEffect(() => {
+    if (!data) return;
+    const stored = (data.draft ?? {}) as Record<string, Draft>;
+    const local = latest.current;
+    const next: Record<number, Draft> = {};
+    const baseline: Record<number, string> = {};
+    for (const r of data.rows) {
+      const fromServer = stored[r.id] ? { ...initialDraft(r, isAdmin, data.userId), ...stored[r.id] } : initialDraft(r, isAdmin, data.userId);
+      const mine = local[r.id];
+      next[r.id] = mine && JSON.stringify(mine) !== saved.current[r.id] ? mine : fromServer;
+      baseline[r.id] = JSON.stringify(fromServer);
+    }
+    saved.current = baseline;
+    rev.current = data.draftRev;
+    setDrafts(next);
+  }, [data, isAdmin]);
+
+  /** Дописывает несохранённые строки. true, если на сервере теперь всё, что есть здесь. */
+  async function saveNow(keepalive = false): Promise<boolean> {
+    // Сохранения идут по очереди: иначе ответ старого запроса перепутает версии
+    while (inFlight.current) await inFlight.current;
+    if (fatal) return false;
+    const rows = unsavedRows(latest.current);
+    if (!Object.keys(rows).length) {
+      setSaveState('saved');
+      return true;
+    }
+    setSaveState('saving');
+    const attempt = (async () => {
+      try {
+        const res = await api.put<{ rev: number; draft?: Record<string, Draft> }>(`${base}/imports/${batchId}/draft`, { rows, rev: rev.current }, keepalive && JSON.stringify(rows).length < 60_000);
+        for (const [id, d] of Object.entries(rows)) saved.current[Number(id)] = JSON.stringify(d);
+        rev.current = res.rev;
+        if (res.draft) {
+          // Черновик меняли на другом устройстве: берём его строки там, где здесь ничего не менялось
+          const before = { ...saved.current };
+          const theirs: Record<number, Draft> = {};
+          for (const [id, d] of Object.entries(res.draft)) {
+            const key = Number(id);
+            if (!(key in latest.current)) continue;
+            const value = { ...latest.current[key], ...d };
+            if (JSON.stringify(value) !== before[key]) theirs[key] = value;
+            saved.current[key] = JSON.stringify(value);
+          }
+          if (Object.keys(theirs).length) {
+            setDrafts((cur) => {
+              const next = { ...cur };
+              for (const [id, value] of Object.entries(theirs)) if (JSON.stringify(cur[Number(id)]) === before[Number(id)]) next[Number(id)] = value;
+              return next;
+            });
+            setNotice('Черновик меняли на другом устройстве, его изменения подтянуты сюда.');
+          }
+        }
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) setFatal(e.message);
+        else setTimeout(() => setRetry((n) => n + 1), RETRY_MS);
+        return false;
+      }
+    })();
+    inFlight.current = attempt;
+    const ok = await attempt;
+    inFlight.current = null;
+    setSaveState(ok ? (Object.keys(unsavedRows(latest.current)).length ? 'saving' : 'saved') : 'failed');
+    return ok;
+  }
+  const saveRef = useRef(saveNow);
+  saveRef.current = saveNow;
+
+  // Сохранение с небольшой задержкой, пока человек печатает; после сбоя попытка повторяется сама
+  const draftJson = JSON.stringify(drafts);
+  useEffect(() => {
+    if (!data || fatal || !Object.keys(unsavedRows(drafts)).length) return;
+    setSaveState((s) => (s === 'failed' ? s : 'saving'));
+    const timer = setTimeout(() => void saveRef.current(), SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [draftJson, retry, fatal]);
+
+  // Приложение свернули или закрыли: дописать сразу, не дожидаясь задержки
+  useEffect(() => {
+    const flush = () => {
+      if (document.visibilityState === 'hidden') void saveRef.current(true);
+    };
+    document.addEventListener('visibilitychange', flush);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', flush);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, []);
+
+  return { drafts, setDrafts, saveState, saveNow, notice, fatal };
+}
+
 function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; isAdmin: boolean; batchId: number; onClose: () => void; onChanged: () => Promise<void> }) {
   const { data, error, reload } = useLoad<ImportBatch>(`${base}/imports/${batchId}`);
   const { data: funds } = useLoad<Fund[]>(`${base}/funds`);
   const { data: members } = useLoad<Member[]>(isAdmin ? `${base}/members` : null);
   const { data: allTags } = useLoad<Tag[]>(`${base}/tags`);
   const { data: incomeOptions } = useLoad<IncomeCategoryOption[]>(isAdmin ? `${base}/incomes/category-options` : null);
-  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const { drafts, setDrafts, saveState, saveNow, notice, fatal } = useDraftSync(base, batchId, data, isAdmin);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showSkipped, setShowSkipped] = useState(false);
   const [sending, setSending] = useState(false);
-  // Последний сохранённый на сервере черновик: сохраняем, только если он изменился
-  const saved = useRef('');
-  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed'>('saved');
+  useUnsaved(saveState !== 'saved' && !fatal);
 
-  useEffect(() => {
-    if (!data) return;
-    // Сохранённые решения берутся как были, новые строки получают подсказки
-    const stored = (data.draft ?? {}) as Record<string, Draft>;
-    const initial = Object.fromEntries(
-      data.rows.map((r) => [r.id, stored[r.id] ? { ...initialDraft(r, isAdmin, data.userId), ...stored[r.id] } : initialDraft(r, isAdmin, data.userId)]),
-    );
-    setDrafts(initial);
-    saved.current = JSON.stringify(initial);
-  }, [data, isAdmin]);
-
-  // Черновик сохраняется при каждом изменении, с небольшой задержкой, пока человек печатает
-  const draftJson = JSON.stringify(drafts);
-  useEffect(() => {
-    if (!data || draftJson === saved.current) return;
-    setSaveState('saving');
-    const timer = setTimeout(() => {
-      api
-        .put(`${base}/imports/${batchId}/draft`, { draft: drafts })
-        .then(() => {
-          saved.current = draftJson;
-          setSaveState('saved');
-        })
-        .catch(() => setSaveState('failed'));
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [draftJson]);
-  useUnsaved(saveState !== 'saved');
+  /** Выход: сначала дописать несохранённое. Спрашиваем, только если сохранить действительно не вышло. */
+  async function leave() {
+    if (fatal || (await saveNow())) return onClose();
+    if (await confirmAction('Черновик не сохранился: нет связи с сервером. Всё равно выйти? Изменения после последнего сохранения пропадут.')) onClose();
+  }
+  useBack(true, 1, () => void leave());
 
   const rows = data?.rows ?? [];
   const blockReason = (row: ImportRow): string | null => {
@@ -262,9 +360,7 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
     setSending(true);
     try {
       // Черновик сохраняется и при отправке: после отмены отправки вернётся ровно он
-      await api.put(`${base}/imports/${batchId}/draft`, { draft: drafts });
-      saved.current = draftJson;
-      setSaveState('saved');
+      if (!(await saveNow())) throw new Error('Черновик не сохранился, проверь связь и попробуй ещё раз.');
       await api.post(`${base}/imports/${batchId}/decide`, { decisions: ready.map((r) => toDecision(r, drafts[r.id], drafts, rows)) });
       setSaveError(null);
       await onChanged();
@@ -280,8 +376,7 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
     if (!(await confirmAction(`Отменить всю выписку? Все операции (${rows.length}) будут пропущены, в учёт ничего не попадёт. Вернуть выписку на проверку можно в «Отправленных выписках».`))) return;
     setSending(true);
     try {
-      await api.put(`${base}/imports/${batchId}/draft`, { draft: drafts });
-      saved.current = draftJson;
+      if (!(await saveNow())) throw new Error('Черновик не сохранился, проверь связь и попробуй ещё раз.');
       await api.post(`${base}/imports/${batchId}/cancel`);
       await onChanged();
       onClose();
@@ -294,7 +389,9 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
 
   return (
     <div className="screen with-footer">
-      <Header title="Проверка выписки" onBack={() => leaveForm(onClose)} />
+      <Header title="Проверка выписки" onBack={() => void leave()} />
+      {fatal && <Banner kind="error">{fatal}</Banner>}
+      {notice && <Banner kind="info">{notice}</Banner>}
       {rows.length > 0 && (
         <div className="btn-row">
           <Button small disabled={sending} onClick={cancelAll}>Отменить всю выписку</Button>
@@ -350,7 +447,7 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
             {uncommented > 0 && <small className="negative">Без комментария: {uncommented}. </small>}
             <small className="muted">
               {open > 0 ? `Не заполнено: ${open}. Отправить можно, когда заполнены все. ` : ''}
-              {saveState === 'saving' ? 'Сохраняю черновик…' : saveState === 'failed' ? 'Черновик не сохранился, проверь связь.' : 'Черновик сохранён.'}
+              {saveState === 'saving' ? 'Сохраняю черновик…' : saveState === 'failed' ? 'Черновик не сохранился, пробую ещё раз. Проверь связь.' : 'Черновик сохранён.'}
             </small>
           </div>
           <Button primary disabled={open > 0 || sending} onClick={send}>{sending ? 'Отправляю…' : 'Отправить'}</Button>
