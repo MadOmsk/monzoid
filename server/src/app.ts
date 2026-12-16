@@ -1952,9 +1952,11 @@ export function buildApp(options: AppOptions) {
 
   app.put(`${L}/imports/:id/draft`, async (req) => {
     const { ledgerId, userId, isAdmin } = access(req);
-    const { draft } = z.object({ draft: z.record(z.string(), z.unknown()) }).parse(req.body);
-    saveDraft(db, ledgerId, Number((req.params as any).id), { userId, isAdmin }, draft);
-    return { ok: true };
+    const body = z
+      .object({ draft: z.record(z.string(), z.unknown()).optional(), rows: z.record(z.string(), z.unknown()).optional(), rev: z.number().int().optional() })
+      .refine((b) => b.draft || b.rows, 'Нет черновика')
+      .parse(req.body);
+    return { ok: true, ...saveDraft(db, ledgerId, Number((req.params as any).id), { userId, isAdmin }, body) };
   });
 
   app.get(`${L}/imports/sent`, async (req) => {
@@ -1966,7 +1968,10 @@ export function buildApp(options: AppOptions) {
   app.post(`${L}/imports/:id/revert`, async (req) => {
     const { ledgerId, userId, isAdmin } = access(req);
     const { recalc } = z.object({ recalc: z.boolean().default(false) }).parse(req.body ?? {});
-    return revertImport(db, ledgerId, Number((req.params as any).id), { userId, isAdmin }, recalc);
+    const result = revertImport(db, ledgerId, Number((req.params as any).id), { userId, isAdmin }, recalc);
+    // Снятые операции видны в истории изменений, но плашки «Отменить» нет: выписку возвращают повторной отправкой
+    requestChanges.getStore()?.splice(0);
+    return result;
   });
 
   // Отмена всей выписки до отправки: всё пропускается разом, вернуть можно из отправленных
@@ -1983,7 +1988,10 @@ export function buildApp(options: AppOptions) {
   app.post(`${L}/imports/:id/decide`, async (req) => {
     const { ledgerId, userId, isAdmin } = access(req);
     const { decisions } = DecisionsBody.parse(req.body);
-    return applyDecisions(db, ledgerId, Number((req.params as any).id), { userId, isAdmin }, decisions);
+    const result = applyDecisions(db, ledgerId, Number((req.params as any).id), { userId, isAdmin }, decisions);
+    // Внесённые операции видны в истории изменений. Плашки «Отменить» нет: всю выписку отменяет «Вернуть в черновик»
+    requestChanges.getStore()?.splice(0);
+    return result;
   });
 
   if (options.webDist && existsSync(options.webDist)) {

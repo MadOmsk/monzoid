@@ -26,9 +26,10 @@ export function reloadAll() {
   reloaders.forEach((reload) => void reload());
 }
 
-async function request<T>(method: string, url: string, body?: unknown, form?: FormData): Promise<T> {
+async function request<T>(method: string, url: string, body?: unknown, form?: FormData, keepalive = false): Promise<T> {
   const res = await fetch(`/api${url}`, {
     method,
+    keepalive,
     headers: { ...authHeaders(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
   });
@@ -59,7 +60,8 @@ export async function withRecalc<T>(send: (recalc: boolean) => Promise<T>): Prom
 export const api = {
   get: <T,>(url: string) => request<T>('GET', url),
   post: <T = any,>(url: string, body: unknown = {}) => request<T>('POST', url, body),
-  put: <T = any,>(url: string, body: unknown) => request<T>('PUT', url, body),
+  /** keepalive: запрос доходит, даже если приложение в этот момент закрывают (тело до 64 КБ) */
+  put: <T = any,>(url: string, body: unknown, keepalive = false) => request<T>('PUT', url, body, undefined, keepalive),
   patch: <T = any,>(url: string, body: unknown) => request<T>('PATCH', url, body),
   del: <T = any,>(url: string) => request<T>('DELETE', url),
   upload: <T = any,>(url: string, form: FormData) => request<T>('POST', url, undefined, form),
@@ -434,6 +436,8 @@ export interface ImportBatch {
   rows: ImportRow[];
   /** Сохранённый черновик решений по строкам */
   draft: Record<string, unknown> | null;
+  /** Версия черновика: растёт с каждым сохранением */
+  draftRev: number;
 }
 export interface SentImport {
   id: number;

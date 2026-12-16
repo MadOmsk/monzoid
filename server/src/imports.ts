@@ -1,6 +1,6 @@
 import { all, get, run, tx, type Db } from './db.js';
 import { noteEntries, noteSettlement } from './notify.js';
-import { logChange, snapshot, touchesClosed } from './changes.js';
+import { logChange, snapshot } from './changes.js';
 import { assertWritable, DomainError } from './domain.js';
 import { convert, ensureRatesOn, rateOn, type MarketSource } from './market.js';
 import type { AiSuggestion, FundSuggester } from './statements/ai.js';
@@ -254,9 +254,9 @@ export async function createImportFromRows(
 }
 
 export function getImport(db: Db, ledgerId: number, batchId: number) {
-  const batch = get<{ id: number; user_id: number; files: string; warnings: string; created_at: string; draft: string | null }>(
+  const batch = get<{ id: number; user_id: number; files: string; warnings: string; created_at: string; draft: string | null; draft_rev: number }>(
     db,
-    'SELECT id, user_id, files, warnings, created_at, draft FROM import_batches WHERE id = ? AND ledger_id = ?',
+    'SELECT id, user_id, files, warnings, created_at, draft, draft_rev FROM import_batches WHERE id = ? AND ledger_id = ?',
     batchId,
     ledgerId,
   );
@@ -290,6 +290,7 @@ export function getImport(db: Db, ledgerId: number, batchId: number) {
     rows,
     // Черновик решений по строкам, как его оставил человек; null, если ещё не трогали
     draft: batch.draft ? (JSON.parse(batch.draft) as Record<string, unknown>) : null,
+    draftRev: batch.draft_rev,
   };
 }
 
@@ -299,12 +300,36 @@ function batchOwner(db: Db, ledgerId: number, batchId: number, actor: { userId: 
   if (!actor.isAdmin && batch.user_id !== actor.userId) throw new DomainError('Это выписка другого участника', 403);
 }
 
-/** Черновик хранится как есть: на учёт он не влияет, пока выписку не отправили. */
-export function saveDraft(db: Db, ledgerId: number, batchId: number, actor: { userId: number; isAdmin: boolean }, draft: unknown) {
+/**
+ * Черновик на учёт не влияет, пока выписку не отправили. Сохраняются только присланные строки: так два устройства
+ * (или владелец и администратор) не затирают решения друг друга. Если черновик успели поменять на другом устройстве
+ * (rev отстал), в ответе весь черновик, чтобы устройство подтянуло чужие строки.
+ * Старые клиенты присылают весь черновик целиком (draft): он заменяет сохранённый.
+ */
+export function saveDraft(
+  db: Db,
+  ledgerId: number,
+  batchId: number,
+  actor: { userId: number; isAdmin: boolean },
+  change: { draft?: Record<string, unknown>; rows?: Record<string, unknown>; rev?: number },
+) {
   batchOwner(db, ledgerId, batchId, actor);
-  const json = JSON.stringify(draft);
-  if (json.length > 2_000_000) throw new DomainError('Черновик слишком большой.');
-  run(db, 'UPDATE import_batches SET draft = ? WHERE id = ?', json, batchId);
+  // Отправленную выписку черновик не трогает: иначе окно, оставшееся открытым на другом устройстве,
+  // подменит решения, к которым вернёт «Вернуть в черновик»
+  if (!get(db, `SELECT 1 x FROM import_rows WHERE batch_id = ? AND decision = 'pending' LIMIT 1`, batchId)) {
+    throw new DomainError('Выписка уже отправлена или отменена, черновик не сохранён. Обнови экран.', 409);
+  }
+  return tx(db, () => {
+    const batch = get<{ draft: string | null; draft_rev: number }>(db, 'SELECT draft, draft_rev FROM import_batches WHERE id = ?', batchId)!;
+    const current = batch.draft ? (JSON.parse(batch.draft) as Record<string, unknown>) : {};
+    const next = change.rows ? { ...current, ...change.rows } : (change.draft ?? current);
+    const json = JSON.stringify(next);
+    if (json.length > 2_000_000) throw new DomainError('Черновик слишком большой.');
+    const rev = batch.draft_rev + 1;
+    run(db, 'UPDATE import_batches SET draft = ?, draft_rev = ? WHERE id = ?', json, rev, batchId);
+    const stale = change.rev !== undefined && change.rev !== batch.draft_rev;
+    return stale ? { rev, draft: next } : { rev };
+  });
 }
 
 /** Отправленные выписки: последние, где есть разобранные строки. */
@@ -349,7 +374,9 @@ export function revertImport(db: Db, ledgerId: number, batchId: number, actor: {
     for (const e of entries) {
       const before = snapshot(db, 'entry', e.id);
       run(db, `UPDATE entries SET inactive_at = datetime('now') WHERE id = ?`, e.id);
-      if (touchesClosed(db, ledgerId, e.date)) logChange(db, ledgerId, actor.userId, 'entry', e.id, 'delete', before, null);
+      // В журнал всегда: так видно, что и когда сняли из учёта. Отменить такое снятие из журнала нельзя (см. revertChange),
+      // выписку возвращают повторной отправкой
+      logChange(db, ledgerId, actor.userId, 'entry', e.id, 'delete', before, null);
     }
     for (const s of settlements) run(db, `UPDATE settlements SET inactive_at = datetime('now') WHERE id = ?`, s.id);
     run(db, `UPDATE import_rows SET decision = 'pending' WHERE id IN (${marks})`, ...rowIds);
@@ -467,6 +494,7 @@ export function applyDecisions(db: Db, ledgerId: number, batchId: number, actor:
           row.id,
         ).lastInsertRowid;
         setEntryTags(db, ledgerId, Number(incomeId), d.tags ?? []);
+        logChange(db, ledgerId, actor.userId, 'entry', Number(incomeId), 'create', null, snapshot(db, 'entry', Number(incomeId)));
         noteEntries(db, ledgerId, actor.userId, [Number(incomeId)]);
       } else if (d.action === 'settlement') {
         if (!actor.isAdmin) throw new DomainError('Выплаты вносит администратор', 403);
@@ -523,6 +551,7 @@ export function applyDecisions(db: Db, ledgerId: number, batchId: number, actor:
             run(db, 'UPDATE entries SET refund_of = ? WHERE id = ?', part.refundOf, entryId);
           }
           setEntryTags(db, ledgerId, Number(entryId), d.tags ?? []);
+          logChange(db, ledgerId, actor.userId, 'entry', Number(entryId), 'create', null, snapshot(db, 'entry', Number(entryId)));
           noteEntries(db, ledgerId, actor.userId, [Number(entryId)]);
         }
       }

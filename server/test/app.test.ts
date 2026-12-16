@@ -2544,7 +2544,7 @@ describe('проверка выписки', () => {
   });
 
   it('черновик сохраняется, выписка отправляется целиком, отправку можно вернуть в черновик', async () => {
-    const { db, call } = setup();
+    const { db, app, call } = setup();
     const { base, fund } = await ledger(call);
     const ledgerId = Number(base.split('/').at(-1));
     const row = (hash: string, amount: number, details: string, op = 'Покупка'): StatementRow => ({ hash, bank: 'freedom', account: '1', date: '2026-10-10', amount, currency: 'KZT', op, details, pending: false });
@@ -2555,19 +2555,42 @@ describe('проверка выписки', () => {
     expect((await call(1, 'PUT', `${base}/imports/${batch}/draft`, { draft: { [id('Wolt')]: { action: 'expense', comment: 'обед' } } })).status).toBe(200);
     expect((await call(1, 'GET', `${base}/imports/${batch}`)).body.draft).toEqual({ [id('Wolt')]: { action: 'expense', comment: 'обед' } });
 
+    // Два устройства сохраняют свои строки и не затирают чужие; отставшее получает весь черновик
+    const { draftRev } = (await call(1, 'GET', `${base}/imports/${batch}`)).body;
+    const phone = await call(1, 'PUT', `${base}/imports/${batch}/draft`, { rows: { [id('Перевод')]: { action: 'income', comment: 'зп' } }, rev: draftRev });
+    expect(phone.body).toEqual({ ok: true, rev: draftRev + 1 });
+    const laptop = await call(1, 'PUT', `${base}/imports/${batch}/draft`, { rows: { [id('Wolt')]: { action: 'expense', comment: 'обед с коллегами' } }, rev: draftRev });
+    expect(laptop.body).toEqual({
+      ok: true,
+      rev: draftRev + 2,
+      draft: { [id('Wolt')]: { action: 'expense', comment: 'обед с коллегами' }, [id('Перевод')]: { action: 'income', comment: 'зп' } },
+    });
+    await call(1, 'PUT', `${base}/imports/${batch}/draft`, { rows: { [id('Wolt')]: { action: 'expense', comment: 'обед' } }, rev: draftRev + 2 });
+
     // Половину отправить нельзя
     expect((await call(1, 'POST', `${base}/imports/${batch}/decide`, { decisions: [{ rowId: id('Wolt'), action: 'skip' }] })).status).toBe(400);
     const wolt = { rowId: id('Wolt'), action: 'expense', parts: [{ fundId: fund('Еда'), amount: k(4_000) }] };
     expect((await call(1, 'POST', `${base}/imports/${batch}/decide`, { decisions: [wolt, { rowId: id('Перевод'), action: 'income', earnedBy: 1, tags: ['зп тест'] }] })).status).toBe(200);
     expect((await call(1, 'GET', `${base}/entries?ym=2026-10`)).body).toHaveLength(2);
     expect((await call(1, 'GET', `${base}/imports/sent`)).body).toMatchObject([{ id: batch, posted: 2, pending: 0 }]);
+    // Внесённое видно в истории изменений
+    expect((await call(1, 'GET', `${base}/changes`)).body).toMatchObject([{ kind: 'entry', action: 'create' }, { kind: 'entry', action: 'create' }]);
+    // Окно, оставшееся открытым на другом устройстве, не меняет черновик отправленной выписки
+    expect((await call(1, 'PUT', `${base}/imports/${batch}/draft`, { rows: { [id('Wolt')]: { action: 'skip' } } })).status).toBe(409);
 
     // Категория дохода для выбора берётся из уже внесённых доходов
     expect((await call(1, 'GET', `${base}/incomes/category-options`)).body).toEqual([{ category: 'ЗП Тест 1', tag: 'зп тест', earnedBy: 1, count: 1 }]);
 
     // Отмена снимает операции, строки снова ждут проверки, черновик на месте
-    expect((await call(1, 'POST', `${base}/imports/${batch}/revert`, {})).body).toEqual({ entries: 2, settlements: 0, rows: 2 });
+    const reverted = await app.inject({ method: 'POST', url: `${base}/imports/${batch}/revert`, headers: { 'x-dev-user': '1' }, payload: {} });
+    expect(reverted.json()).toEqual({ entries: 2, settlements: 0, rows: 2 });
+    // Плашки «Отменить» нет: выписку возвращают повторной отправкой
+    expect(reverted.headers['x-change-id']).toBeUndefined();
     expect((await call(1, 'GET', `${base}/entries?ym=2026-10`)).body).toHaveLength(0);
+    // Снятие видно в журнале, но вернуть операцию оттуда нельзя: выйдет дубль при повторной отправке
+    const removal = (await call(1, 'GET', `${base}/changes`)).body[0];
+    expect(removal).toMatchObject({ kind: 'entry', action: 'delete' });
+    expect((await call(1, 'POST', `${base}/changes/${removal.id}/revert`, { recalc: true })).status).toBe(400);
     const back = (await call(1, 'GET', `${base}/imports/${batch}`)).body;
     expect(back.rows).toHaveLength(2);
     expect(back.draft[id('Wolt')]).toMatchObject({ comment: 'обед' });
@@ -2578,7 +2601,7 @@ describe('проверка выписки', () => {
     await call(1, 'POST', `${base}/months/2026-10/close`);
     expect((await call(1, 'POST', `${base}/imports/${batch}/revert`, {})).status).toBe(409);
     expect((await call(1, 'POST', `${base}/imports/${batch}/revert`, { recalc: true })).status).toBe(200);
-    expect((await call(1, 'GET', `${base}/changes`)).body).toMatchObject([{ kind: 'entry', action: 'delete' }]);
+    expect((await call(1, 'GET', `${base}/changes`)).body[0]).toMatchObject({ kind: 'entry', action: 'delete' });
 
     // Пачка из сверки блокнота не показывается в отправленных и не отменяется
     db.prepare(`UPDATE import_rows SET decision = 'posted' WHERE batch_id = ?`).run(batch);

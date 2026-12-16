@@ -221,6 +221,10 @@ function revertable(db: Db, ledgerId: number, changeId: number) {
   );
   if (!change) throw new DomainError('Изменение не найдено', 404);
   if (change.reverted_at) throw new DomainError('Это изменение уже отменено.');
+  // Операция, снятая возвратом выписки в черновик, вернётся повторной отправкой выписки, иначе выйдет дубль
+  if (change.kind === 'entry' && change.before && get(db, `SELECT 1 x FROM entries e JOIN import_rows r ON r.id = e.import_row_id WHERE e.id = ? AND r.decision = 'pending'`, change.record_id)) {
+    throw new DomainError('Эта операция из выписки, которая снова ждёт проверки. Верни её отправкой выписки.');
+  }
   const current = snapshot(db, change.kind, change.record_id);
   if (JSON.stringify(current) !== (change.after ?? 'null')) {
     throw new DomainError('Запись менялась после этого. Сначала отмени более позднее изменение.');
