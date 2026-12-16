@@ -105,7 +105,7 @@ export function RemindersBlock({ base, onEdit, onConfirm, onOpenAll, onNew }: { 
             <b>{sumText(r) ?? '—'}</b>
           </div>
           <div className="muted small">{[`Не подтверждено · ${dueText(r).toLowerCase()}`, r.repeat && scheduleText(r), r.fundName && fundLabel(r.fundName), r.potName && `из «${r.potName}»`].filter(Boolean).join(' · ')}</div>
-          <div className="reminder-actions">
+          <div className="btn-row reminder-actions">
             <Button small primary onClick={() => onConfirm(r)}>Подтвердить</Button>
             <Button small onClick={() => onEdit(r)}>Перенести</Button>
             {r.repeat && <Button small onClick={() => skip(r)}>Пропустить раз</Button>}

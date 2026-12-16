@@ -487,7 +487,7 @@ function PotDetail({ base, pot, isAdmin, onChanged, onBack, onOpenPot }: { base:
       {pot.closed && (
         <div className="banner info stack">
           <span>Вклад удалён: остаток 0, в списках его нет, а прошлые месяцы считаются с его историей.</span>
-          {isAdmin && <div className="inline-form"><Button small onClick={async () => { await api.patch(`${base}/pots/${pot.id}`, { closed: false }); await onChanged(); }}>Вернуть вклад</Button></div>}
+          {isAdmin && <div className="btn-row"><Button small onClick={async () => { await api.patch(`${base}/pots/${pot.id}`, { closed: false }); await onChanged(); }}>Вернуть вклад</Button></div>}
         </div>
       )}
       <div className="tiles">
@@ -788,7 +788,7 @@ function Deposit({ base, pot, isAdmin, onChanged }: { base: string; pot: Pot; is
                 <option value="pot">Во вклад</option>
                 <option value="free">В свободные средства</option>
               </Select>
-              <div className="inline-form">
+              <div className="btn-row">
                 <Button small onClick={confirm}>Начислить</Button>
                 <Button small onClick={skip}>Пропустить</Button>
               </div>
@@ -889,7 +889,7 @@ function PotSettings({ base, pot, onChanged }: { base: string; pot: Pot; onChang
       </label>
       {counted && <label className="field"><span>Было на старте, {unitLabel}</span><input inputMode="decimal" value={count} onChange={(e) => setCount(numberInput(e.target.value, { decimals: 8 }))} /></label>}
       <p className="muted small">Что было во вкладе на старте бюджета. Входит в итоги с первого месяца и не списывается со свободных средств, поэтому меняет «Всего» во всех месяцах.</p>
-      <div className="inline-form">
+      <div className="btn-row">
         <Button small onClick={save}>Сохранить</Button>
       </div>
     </div>
@@ -1029,7 +1029,7 @@ function OpeningEditor({ base, pot, onChanged }: { base: string; pot: Pot; onCha
       <p className="muted small">{pot.kind === 'asset' ? 'Стоимость актива, который был на старте бюджета.' : 'Что было во вкладе на старте бюджета.'} Входит в итоги с первого месяца и не списывается со свободных средств, поэтому меняет «Всего» во всех месяцах.</p>
       <label className="field"><span>{pot.kind === 'asset' ? `Стоимость, ${symbol()}` : `Вложено, ${symbol()}`}</span><input inputMode="decimal" value={balance} onChange={(e) => setBalance(numberInput(e.target.value))} /></label>
       {counted && <label className="field"><span>Было, {unitLabel}</span><input inputMode="decimal" value={count} onChange={(e) => setCount(numberInput(e.target.value, { decimals: 8 }))} /></label>}
-      <div className="inline-form">
+      <div className="btn-row">
         <Button small onClick={save}>Сохранить</Button>
         <Button small onClick={() => setEditing(false)}>Отмена</Button>
       </div>

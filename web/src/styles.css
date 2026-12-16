@@ -96,6 +96,15 @@ input.amount { font-size: 26px; font-weight: 600; }
 .pot-delete { display: grid; gap: 6px; margin-top: 24px; }
 .btn.small { width: auto; flex: none; padding: 8px 12px; border-radius: 10px; font-size: 14px; }
 .row { display: flex; gap: 8px; }
+/* Ряд кнопок: на всю ширину, место в строке делится поровну */
+.btn-row { display: flex; flex-wrap: wrap; gap: 6px; container-type: inline-size; }
+.btn-row > .btn { flex: 1 1 0; width: auto; min-width: 0; }
+/* Четыре и больше: по две в строке */
+.btn-row > .btn:first-child:nth-last-child(n + 4), .btn-row > .btn:first-child:nth-last-child(n + 4) ~ .btn { flex-basis: calc(50% - 3px); }
+/* Три в узком месте: первая (главная) сверху, две под ней */
+@container (max-width: 360px) {
+  .btn-row > .btn:first-child:nth-last-child(3) { flex-basis: 100%; }
+}
 .stack { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .link { color: var(--link); font-size: 14px; align-self: flex-start; padding: 4px 0; }
 .icon { font-size: 18px; line-height: 1; padding: 6px 8px; color: var(--muted); flex: none; }
@@ -311,6 +320,8 @@ fieldset.plain { display: contents; border: 0; padding: 0; margin: 0; min-width:
 .inline-form { display: flex; gap: 6px; align-items: center; }
 .inline-form.wrap { flex-wrap: wrap; }
 .inline-form.wrap > input, .inline-form.wrap > select, .inline-form.wrap > .date-input { flex: 1 1 130px; width: auto; }
+/* Кнопка формы, где поля переносятся: отдельной строкой на всю ширину */
+.inline-form.wrap > .btn { flex: 1 1 100%; }
 
 .chart { margin: 0; background: var(--card); border-radius: 14px; padding: 12px; }
 .chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
@@ -459,7 +470,6 @@ tbody th { font-weight: 500; }
 .filter-chip { display: inline-flex; align-items: center; gap: 4px; padding-right: 4px; }
 .filter-chip button { font-size: 16px; line-height: 1; padding: 0 4px; color: inherit; opacity: .8; }
 .filter-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--card); border-radius: 14px; }
-.filter-panel > .btn.small { align-self: flex-end; }
 .sent-files { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
 .hint.warn { color: var(--danger); }
 .funds-total th, .funds-total td { font-weight: 600; text-transform: none; }
@@ -478,12 +488,11 @@ tbody th { font-weight: 500; }
 /* Запланированные платежи: сработавшие вверху «Операций», все на подвкладке «Платежи» */
 .reminders { display: flex; flex-direction: column; gap: 8px; }
 .reminder.due { background: var(--card); border: 1px dashed var(--accent); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-.reminder-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.reminder-actions { margin-top: 4px; }
 .pay-early { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .reminder-link { align-self: flex-start; background: none; border: 0; padding: 4px 0; color: var(--link); font: inherit; font-size: 14px; cursor: pointer; }
 .reminders > h2 { margin-bottom: 0; }
 .reminder-list li > button { border: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent); }
-.reminders > .btn.small { align-self: flex-start; }
 
 /* Дизайн «Мягкий»: Nunito, крупные скругления, мягкие тени вместо рамок. С любой цветовой схемой */
 [data-design='soft'] { font-family: 'Nunito', system-ui, -apple-system, sans-serif; --s-shadow: 0 2px 10px color-mix(in srgb, var(--text) 9%, transparent); --s-tonal: color-mix(in srgb, var(--accent) 16%, var(--card)); }
