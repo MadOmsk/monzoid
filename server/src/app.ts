@@ -484,7 +484,16 @@ export function buildApp(options: AppOptions) {
     const alerts = paceAlerts(db, ledgerId, ym, today);
     // Проценты по депозитам, которые пора подтвердить: одной плашкой на «Месяце» раз в месяц, чтобы не искать по вкладам
     const interestDue = isAdmin ? interestReminders(db, ledgerId, today) : [];
-    return { report: reports.at(-1), startYm: ledger.start_ym, lastClosed, isAdmin, debts: isAdmin ? debts : debts.filter((d) => d.userId === userId), paceAlerts: alerts, interestDue };
+    // Когда последний раз загружали выписку (в приложении или боту): плашка рядом с расчётами
+    const lastImportAt =
+      get<{ at: string | null }>(
+        db,
+        `SELECT MAX(at) at FROM (SELECT created_at at FROM import_batches WHERE ledger_id = ? AND locked = 0
+           UNION ALL SELECT created_at at FROM statement_queue WHERE ledger_id = ?)`,
+        ledgerId,
+        ledgerId,
+      )?.at ?? null;
+    return { report: reports.at(-1), startYm: ledger.start_ym, lastClosed, isAdmin, debts: isAdmin ? debts : debts.filter((d) => d.userId === userId), paceAlerts: alerts, interestDue, lastImportAt };
   });
 
   // Все уведомления базы для колокольчика: то же, что в плашках на экранах, одним списком

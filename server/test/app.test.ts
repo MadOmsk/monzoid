@@ -2592,6 +2592,13 @@ describe('проверка выписки', () => {
     expect((await call(1, 'POST', `${base}/imports/${batch}/decide`, { decisions: [wolt, { rowId: id('Перевод'), action: 'income', earnedBy: 1, tags: ['зп тест'] }] })).status).toBe(200);
     expect((await call(1, 'GET', `${base}/entries?ym=2026-10`)).body).toHaveLength(2);
     expect((await call(1, 'GET', `${base}/imports/sent`)).body).toMatchObject([{ id: batch, posted: 2, pending: 0 }]);
+    // Повтор в следующей выписке подписан: где была и куда её внесли
+    const again = await createImportFromRows(db, async () => new Map(), ledgerId, 1, ['b.pdf'], [row('w', -k(4_000), 'Wolt')], []);
+    const repeat = (await call(1, 'GET', `${base}/imports/${again}`)).body.rows[0];
+    expect(repeat).toMatchObject({ suggestedAction: 'skip', skipGroup: 'repeat' });
+    expect(repeat.hint).toMatch(/внесена: «Еда»/);
+    // На экране месяца видно, когда последний раз загружали выписку
+    expect((await call(1, 'GET', `${base}/summary?ym=2026-10`)).body.lastImportAt).toMatch(/^\d{4}-\d\d-\d\d /);
     // Внесённое видно в истории изменений
     expect((await call(1, 'GET', `${base}/changes`)).body).toMatchObject([{ kind: 'entry', action: 'create' }, { kind: 'entry', action: 'create' }]);
     // Окно, оставшееся открытым на другом устройстве, не меняет черновик отправленной выписки

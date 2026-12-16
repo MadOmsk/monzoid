@@ -193,6 +193,8 @@ export interface Summary {
   paceAlerts: PaceAlert[];
   /** Проценты по депозитам, которые пора подтвердить (только администратору) */
   interestDue?: { potId: number; name: string; amount: number; from: string; to: string; last: string }[];
+  /** Когда последний раз загружали выписку, в UTC («2026-12-15 08:30:00»); null, если ни разу */
+  lastImportAt?: string | null;
 }
 export interface Pot {
   id: number;
@@ -424,6 +426,8 @@ export interface ImportRow {
   baseAmount: number | null;
   rate: number | null;
   rateDate: string | null;
+  /** Почему приложение само предложило пропуск (группа во вкладке «Пропуск») */
+  skipGroup: 'transfer' | 'repeat' | 'settled' | 'cancel' | 'other';
 }
 export interface ImportBatch {
   id: number;
