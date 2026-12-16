@@ -1,6 +1,6 @@
 import { all, get, run, tx, type Db } from './db.js';
 import { noteEntries, noteSettlement } from './notify.js';
-import { logChange, snapshot } from './changes.js';
+import { logChange, snapshot, type EntryState } from './changes.js';
 import { assertWritable, DomainError } from './domain.js';
 import { convert, ensureRatesOn, rateOn, type MarketSource } from './market.js';
 import type { AiSuggestion, FundSuggester } from './statements/ai.js';
@@ -70,6 +70,9 @@ export async function createImportFromRows(
   warnings: string[],
   market?: MarketSource,
 ) {
+  // Одну и ту же выписку могли выбрать или прислать боту дважды (или оба участника): одинаковые операции берутся один раз
+  const seen = new Set<string>();
+  rows = rows.filter((r) => !seen.has(r.hash) && !!seen.add(r.hash));
   const known = new Set(all<{ hash: string }>(db, 'SELECT hash FROM import_rows WHERE ledger_id = ?', ledgerId).map((r) => r.hash));
   const unseen = rows.filter((r) => !known.has(r.hash));
   // Повторы тоже показываются, но сразу с «Пропустить»: решает человек
@@ -354,15 +357,68 @@ export function saveDraft(
 export function listSentImports(db: Db, ledgerId: number, actor: { userId: number; isAdmin: boolean }) {
   return all<{ files: string }>(
     db,
-    `SELECT b.id, b.files, b.user_id userId, COALESCE(b.sent_at, b.created_at) sentAt,
+    `SELECT b.id, b.files, b.user_id userId, COALESCE(b.sent_at, b.created_at) sentAt, b.cancelled_at IS NOT NULL cancelled,
        SUM(r.decision = 'posted') posted, SUM(r.decision = 'skipped') skipped, SUM(r.decision = 'pending') pending
      FROM import_batches b JOIN import_rows r ON r.batch_id = b.id
      WHERE b.ledger_id = ? AND b.locked = 0 AND (? OR b.user_id = ?)
-     GROUP BY b.id HAVING SUM(r.decision != 'pending') > 0 ORDER BY b.id DESC LIMIT 10`,
+     GROUP BY b.id HAVING SUM(r.decision != 'pending') > 0
+     -- Удалённые черновики видны все, отправленные последние SENT_LIMIT
+     ORDER BY b.id DESC`,
     ledgerId,
     actor.isAdmin ? 1 : 0,
     actor.userId,
-  ).map((b) => ({ ...b, files: JSON.parse(b.files) as string[] }));
+  )
+    .map((b) => ({ ...b, files: JSON.parse(b.files) as string[], cancelled: !!(b as { cancelled?: number }).cancelled }))
+    .filter((b, _i, list) => b.cancelled || list.filter((x) => !x.cancelled).indexOf(b) < SENT_LIMIT);
+}
+
+const SENT_LIMIT = 30;
+
+/** Сумма для поля черновика, как toInput на клиенте: «1843.5» */
+const toInput = (tiyn: number) => (tiyn === 0 ? '' : String(tiyn / 100));
+
+/**
+ * Перед возвратом в черновик решения по строкам берутся из учёта как они есть сейчас: фонд, сумма, комментарий
+ * и теги, поменянные после отправки, не теряются при повторной отправке. Операцию, удалённую после отправки,
+ * черновик пропускает. Отправленные строки помечаются подтверждёнными и открываются во вкладке «Готово».
+ * Удалённый черновик (отмена всей выписки) возвращается как был.
+ */
+function syncDraftFromLedger(db: Db, ledgerId: number, batchId: number, rowIds: number[]) {
+  const batch = get<{ draft: string | null; draft_rev: number; cancelled_at: string | null }>(db, 'SELECT draft, draft_rev, cancelled_at FROM import_batches WHERE id = ?', batchId)!;
+  if (batch.cancelled_at) return;
+  const draft = (batch.draft ? JSON.parse(batch.draft) : {}) as Record<string, Record<string, unknown>>;
+  for (const rowId of rowIds) {
+    const old = draft[rowId] ?? {};
+    const row = get<{ decision: string }>(db, 'SELECT decision FROM import_rows WHERE id = ?', rowId)!;
+    const ids = all<{ id: number }>(db, 'SELECT id FROM entries WHERE ledger_id = ? AND import_row_id = ? AND inactive_at IS NULL ORDER BY id', ledgerId, rowId).map((e) => e.id);
+    const states = ids.map((id) => snapshot(db, 'entry', id) as EntryState);
+    const settlement = get<{ user_id: number; amount: number; comment: string }>(
+      db,
+      'SELECT user_id, amount, comment FROM settlements WHERE ledger_id = ? AND import_row_id = ? AND inactive_at IS NULL ORDER BY id DESC LIMIT 1',
+      ledgerId,
+      rowId,
+    );
+    const empty = { fundId: '', amount: '', comment: '' };
+    let next: Record<string, unknown>;
+    if (row.decision === 'skipped' || old.action === 'merge') next = old;
+    else if (settlement) next = { ...old, action: 'settlement', userId: settlement.user_id, parts: [{ ...empty, amount: toInput(settlement.amount) }] };
+    else if (states.length && states[0].kind === 'income') {
+      const e = states[0];
+      next = { ...old, action: 'income', comment: e.comment, earnedBy: e.earnedBy ?? '', tags: e.tags, parts: [{ ...empty, amount: toInput(e.amount) }] };
+    } else if (states.length) {
+      // Одна часть: комментарий в общем поле, как его показывает экран проверки
+      const single = states.length === 1;
+      next = {
+        ...old,
+        action: 'expense',
+        comment: single ? states[0].comment : '',
+        tags: states[0].tags,
+        parts: states.map((e) => ({ fundId: e.fundId ?? '', amount: toInput(Math.abs(e.amount)), comment: single ? '' : e.comment, refundOf: e.refundOf ?? '' })),
+      };
+    } else next = { ...old, action: 'skip' }; // Операцию удалили из учёта после отправки
+    draft[rowId] = { ...next, confirmed: true };
+  }
+  run(db, 'UPDATE import_batches SET draft = ?, draft_rev = ? WHERE id = ?', JSON.stringify(draft), batch.draft_rev + 1, batchId);
 }
 
 /**
@@ -389,6 +445,7 @@ export function revertImport(db: Db, ledgerId: number, batchId: number, actor: {
   );
   for (const r of [...entries, ...settlements]) assertWritable(db, ledgerId, r.date, recalc);
   return tx(db, () => {
+    syncDraftFromLedger(db, ledgerId, batchId, rowIds);
     for (const e of entries) {
       const before = snapshot(db, 'entry', e.id);
       run(db, `UPDATE entries SET inactive_at = datetime('now') WHERE id = ?`, e.id);
@@ -398,7 +455,7 @@ export function revertImport(db: Db, ledgerId: number, batchId: number, actor: {
     }
     for (const s of settlements) run(db, `UPDATE settlements SET inactive_at = datetime('now') WHERE id = ?`, s.id);
     run(db, `UPDATE import_rows SET decision = 'pending' WHERE id IN (${marks})`, ...rowIds);
-    run(db, 'UPDATE import_batches SET sent_at = NULL WHERE id = ?', batchId);
+    run(db, 'UPDATE import_batches SET sent_at = NULL, cancelled_at = NULL WHERE id = ?', batchId);
     return { entries: entries.length, settlements: settlements.length, rows: rowIds.length };
   });
 }
@@ -412,7 +469,7 @@ export function cancelImport(db: Db, ledgerId: number, batchId: number, actor: {
   return tx(db, () => {
     const rows = Number(run(db, `UPDATE import_rows SET decision = 'skipped' WHERE batch_id = ? AND decision = 'pending'`, batchId).changes);
     if (!rows) throw new DomainError('В этой выписке нет операций, ждущих проверки.');
-    run(db, `UPDATE import_batches SET sent_at = datetime('now') WHERE id = ?`, batchId);
+    run(db, `UPDATE import_batches SET sent_at = datetime('now'), cancelled_at = datetime('now') WHERE id = ?`, batchId);
     return { rows };
   });
 }

@@ -515,6 +515,13 @@ export function openDb(path: string): Db {
     // Номер версии черновика: по нему устройство узнаёт, что черновик меняли на другом устройстве
     db.exec('ALTER TABLE import_batches ADD COLUMN draft_rev INTEGER NOT NULL DEFAULT 0');
   }
+  if (!all<{ name: string }>(db, 'PRAGMA table_info(import_batches)').some((c) => c.name === 'cancelled_at')) {
+    // Черновик удалили («Удалить черновик»): все строки пропущены, вернуть можно из «Отправленных выписок»
+    db.exec('ALTER TABLE import_batches ADD COLUMN cancelled_at TEXT');
+    // Раньше удаление отмечалось только отправкой: выписка, где всё пропущено, это удалённый черновик
+    db.exec(`UPDATE import_batches SET cancelled_at = sent_at WHERE sent_at IS NOT NULL AND locked = 0
+      AND NOT EXISTS (SELECT 1 FROM import_rows r WHERE r.batch_id = import_batches.id AND r.decision != 'skipped')`);
+  }
   const fundColumns = all<{ name: string }>(db, 'PRAGMA table_info(funds)');
   if (!fundColumns.some((c) => c.name === 'pace_alert')) {
     db.exec('ALTER TABLE funds ADD COLUMN pace_alert INTEGER NOT NULL DEFAULT 1');

@@ -74,7 +74,27 @@ export function removeQueued(db: Db, ledgerId: number, id: number, userId: numbe
   const item = get<{ user_id: number }>(db, 'SELECT user_id FROM statement_queue WHERE id = ? AND ledger_id = ? AND processed_at IS NULL AND inactive_at IS NULL', id, ledgerId);
   if (!item) throw new DomainError('Выписки нет в очереди', 404);
   if (!isAdmin && item.user_id !== userId) throw new DomainError('Это выписка другого участника', 403);
-  run(db, `UPDATE statement_queue SET inactive_at = datetime('now'), rows = '[]' WHERE id = ?`, id);
+  // Операции не стираются: убранную выписку можно вернуть в очередь
+  run(db, `UPDATE statement_queue SET inactive_at = datetime('now') WHERE id = ?`, id);
+}
+
+/** Убранные из очереди выписки, которые можно вернуть (новые сверху). */
+export function listRemoved(db: Db, ledgerId: number, userId: number, isAdmin: boolean): (QueuedStatement & { removedAt: string })[] {
+  return all(
+    db,
+    `SELECT ${COLUMNS}, inactive_at removedAt FROM statement_queue
+     WHERE ledger_id = ? AND processed_at IS NULL AND inactive_at IS NOT NULL AND rows != '[]' AND (? OR user_id = ?) ORDER BY inactive_at DESC, id DESC`,
+    ledgerId,
+    isAdmin ? 1 : 0,
+    userId,
+  );
+}
+
+export function restoreQueued(db: Db, ledgerId: number, id: number, userId: number, isAdmin: boolean): void {
+  const item = get<{ user_id: number }>(db, `SELECT user_id FROM statement_queue WHERE id = ? AND ledger_id = ? AND processed_at IS NULL AND inactive_at IS NOT NULL AND rows != '[]'`, id, ledgerId);
+  if (!item) throw new DomainError('Такой убранной выписки нет', 404);
+  if (!isAdmin && item.user_id !== userId) throw new DomainError('Это выписка другого участника', 403);
+  run(db, 'UPDATE statement_queue SET inactive_at = NULL WHERE id = ?', id);
 }
 
 /** Все выписки очереди, видимые человеку, разбираются одной выпиской: так находятся переводы между своими картами. */
@@ -87,11 +107,24 @@ export async function processQueue(db: Db, suggestFunds: FundSuggester, ledgerId
     userId,
   );
   if (!items.length) throw new DomainError('В очереди нет выписок.');
+  // Сначала выписки занимаются: второе нажатие «Обработать», пока идёт разбор, не создаст вторую выписку на проверку
+  const marks = items.map(() => '?').join(',');
+  const claimed = tx(db, () => Number(run(db, `UPDATE statement_queue SET processed_at = datetime('now') WHERE id IN (${marks}) AND processed_at IS NULL AND inactive_at IS NULL`, ...items.map((i) => i.id)).changes));
+  if (claimed !== items.length) {
+    throw new DomainError('Очередь уже обрабатывается, обнови экран.', 409);
+  }
   const rows: StatementRow[] = items.flatMap((i) => JSON.parse(i.rows));
   const warnings: string[] = items.flatMap((i) => (JSON.parse(i.warnings) as string[]).map((w) => `${i.file_name}: ${w}`));
-  const batchId = await createImportFromRows(db, suggestFunds, ledgerId, userId, items.map((i) => i.file_name), rows, warnings, market);
+  let batchId: number;
+  try {
+    batchId = await createImportFromRows(db, suggestFunds, ledgerId, userId, items.map((i) => i.file_name), rows, warnings, market);
+  } catch (e) {
+    // Разбор не удался: выписки возвращаются в очередь как были
+    run(db, `UPDATE statement_queue SET processed_at = NULL WHERE id IN (${marks})`, ...items.map((i) => i.id));
+    throw e;
+  }
   tx(db, () => {
-    for (const i of items) run(db, `UPDATE statement_queue SET processed_at = datetime('now'), batch_id = ?, rows = '[]' WHERE id = ?`, batchId, i.id);
+    for (const i of items) run(db, `UPDATE statement_queue SET batch_id = ?, rows = '[]' WHERE id = ?`, batchId, i.id);
   });
   return batchId;
 }

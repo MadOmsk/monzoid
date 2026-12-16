@@ -2054,6 +2054,7 @@ describe('операции в обработке', () => {
     const id = await upload([stmtRow({ hash: 'c1', op: 'Покупка', pending: false }), stmtRow({ hash: 'c2', date: '2026-10-29', op: 'Покупка', pending: false })]);
     expect((await call(1, 'GET', `${base}/imports`)).body).toHaveLength(1);
     expect((await call(1, 'POST', `${base}/imports/${id}/cancel`)).body).toEqual({ rows: 2 });
+    expect((await call(1, 'GET', `${base}/imports/sent`)).body).toMatchObject([{ id, cancelled: true, skipped: 2 }]);
     // Ничего не ждёт проверки и ничего не попало в учёт
     expect((await call(1, 'GET', `${base}/imports`)).body).toEqual([]);
     expect((await call(1, 'GET', `${base}/summary?ym=2026-10`)).body.report.spentTotal).toBe(0);
@@ -2490,6 +2491,18 @@ describe('выписки через бота', () => {
     expect((await call(2, 'DELETE', `${base}/queue/${all[0].id}`)).status).toBe(403);
     expect((await call(2, 'DELETE', `${base}/queue/${all[1].id}`)).status).toBe(200);
     expect((await call(1, 'GET', `${base}/queue`)).body).toHaveLength(1);
+
+    // Убранная выписка не стирается: её видно и можно вернуть в очередь
+    expect((await call(2, 'GET', `${base}/queue/removed`)).body).toMatchObject([{ id: all[1].id, count: 1 }]);
+    expect((await call(2, 'POST', `${base}/queue/${all[0].id}/restore`)).status).toBe(404);
+    expect((await call(2, 'POST', `${base}/queue/${all[1].id}/restore`)).status).toBe(200);
+    expect((await call(1, 'GET', `${base}/queue`)).body).toHaveLength(2);
+    expect((await call(1, 'GET', `${base}/queue/removed`)).body).toEqual([]);
+
+    // Два «Обработать» подряд дают одну выписку на проверку
+    const [a, b] = await Promise.all([call(1, 'POST', `${base}/queue/process`), call(1, 'POST', `${base}/queue/process`)]);
+    expect([a.status, b.status].filter((x) => x === 200)).toHaveLength(1);
+    expect((await call(1, 'GET', `${base}/imports`)).body).toHaveLength(1);
   });
 });
 
@@ -2619,8 +2632,21 @@ describe('проверка выписки', () => {
     expect((await call(1, 'POST', `${base}/changes/${removal.id}/revert`, { recalc: true })).status).toBe(400);
     const back = (await call(1, 'GET', `${base}/imports/${batch}`)).body;
     expect(back.rows).toHaveLength(2);
-    expect(back.draft[id('Wolt')]).toMatchObject({ comment: 'обед' });
+    // В черновике то, что было в учёте: фонд и сумма отправленной операции, строка подтверждена
+    expect(back.draft[id('Wolt')]).toMatchObject({ action: 'expense', parts: [{ fundId: fund('Еда'), amount: '4000' }], confirmed: true });
     expect((await call(1, 'GET', `${base}/imports/sent`)).body).toEqual([]);
+
+    // Правки после отправки переходят в черновик при возврате, удалённая после отправки операция пропускается
+    await call(1, 'POST', `${base}/imports/${batch}/decide`, { decisions: [wolt, { rowId: id('Перевод'), action: 'income', earnedBy: 1 }] });
+    const posted = (await call(1, 'GET', `${base}/entries?ym=2026-10`)).body as any[];
+    const woltEntry = posted.find((e) => e.kind === 'expense');
+    const income = posted.find((e) => e.kind === 'income');
+    expect((await call(1, 'PUT', `${base}/entries/${woltEntry.id}`, { date: '2026-10-10', kind: 'expense', amount: k(4_000), fundId: fund('Кафе'), comment: 'ужин', tags: ['гости'] })).status).toBe(200);
+    expect((await call(1, 'DELETE', `${base}/entries/${income.id}`)).status).toBe(200);
+    await call(1, 'POST', `${base}/imports/${batch}/revert`, {});
+    const synced = (await call(1, 'GET', `${base}/imports/${batch}`)).body.draft;
+    expect(synced[id('Wolt')]).toMatchObject({ action: 'expense', comment: 'ужин', tags: ['гости'], parts: [{ fundId: fund('Кафе'), amount: '4000' }], confirmed: true });
+    expect(synced[id('Перевод')]).toMatchObject({ action: 'skip', confirmed: true });
 
     // В закрытом месяце отмена спрашивает согласие на пересчёт и пишется в журнал
     await call(1, 'POST', `${base}/imports/${batch}/decide`, { decisions: [wolt, { rowId: id('Перевод'), action: 'skip' }] });
