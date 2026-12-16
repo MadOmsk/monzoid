@@ -76,17 +76,24 @@ export async function createImportFromRows(
   const repeated = rows.filter((r) => known.has(r.hash));
   if (repeated.length) warnings.push(`Уже были в прошлых выписках: ${repeated.length}.`);
   const earlier = new Map(
-    all<{ hash: string; created_at: string; decision: string }>(
+    all<{ id: number; hash: string; created_at: string; decision: string }>(
       db,
-      `SELECT r.hash, b.created_at, r.decision FROM import_rows r JOIN import_batches b ON b.id = r.batch_id WHERE r.ledger_id = ? ORDER BY r.id`,
+      `SELECT r.id, r.hash, b.created_at, r.decision FROM import_rows r JOIN import_batches b ON b.id = r.batch_id WHERE r.ledger_id = ? ORDER BY r.id`,
       ledgerId,
     ).map((r) => [r.hash, r]),
   );
   const seenHint = (hash: string) => {
     const e = earlier.get(hash);
     if (!e) return 'Уже была в прошлой выписке';
-    const state = e.decision === 'posted' ? 'учтена' : e.decision === 'skipped' ? 'пропущена' : 'ждёт проверки';
-    return `Уже была в выписке от ${dayMonth(e.created_at)} (${state}). Если это другая операция, выбери фонд вместо пропуска`;
+    // Куда операцию внесли в тот раз: фонд (или доход) и комментарий, чтобы было видно, что это за операция
+    const posted = all<{ kind: string; fund: string | null; comment: string }>(
+      db,
+      `SELECT e.kind, f.name fund, e.comment FROM entries e LEFT JOIN funds f ON f.id = e.fund_id WHERE e.import_row_id = ? AND e.inactive_at IS NULL ORDER BY e.id`,
+      e.id,
+    );
+    const where = posted.map((p) => (p.kind === 'income' ? 'доход' : `«${p.fund ?? '?'}»`) + (p.comment ? `, «${p.comment}»` : '')).join('; ');
+    const state = e.decision === 'posted' ? (where ? `внесена: ${where}` : 'учтена') : e.decision === 'skipped' ? 'пропущена' : 'ждёт проверки';
+    return `Уже была в выписке от ${dayMonth(e.created_at)}, ${state}. Если это другая операция, нажми «Внести»`;
   };
 
   // Проведённая операция заменяет свою запись «в обработке», а не добавляется второй раз.
@@ -189,7 +196,7 @@ export async function createImportFromRows(
     }
     const skipRows = [
       ...repeated.map((row) => ({ row, hint: seenHint(row.hash) })),
-      ...settled.map(({ row, pendingDate }) => ({ row, hint: `Банк провёл операцию «в обработке» от ${dayMonth(pendingDate)}, она уже есть. Если это другая операция, выбери фонд вместо пропуска` })),
+      ...settled.map(({ row, pendingDate }) => ({ row, hint: `Банк провёл операцию «в обработке» от ${dayMonth(pendingDate)}, она уже есть. Если это другая операция, нажми «Внести»` })),
     ];
     for (const { row, hint } of skipRows) {
       run(
@@ -253,6 +260,17 @@ export async function createImportFromRows(
   });
 }
 
+/** Почему приложение само предложило пропуск: по этому строки группируются во вкладке «Пропуск». */
+export type SkipGroup = 'transfer' | 'repeat' | 'settled' | 'cancel' | 'other';
+
+export function skipGroup(hint: string): SkipGroup {
+  if (hint.startsWith('Уже была')) return 'repeat';
+  if (hint.startsWith('Банк провёл')) return 'settled';
+  if (/отмена/i.test(hint)) return 'cancel';
+  if (/перевод|пополнение/i.test(hint)) return 'transfer';
+  return 'other';
+}
+
 export function getImport(db: Db, ledgerId: number, batchId: number) {
   const batch = get<{ id: number; user_id: number; files: string; warnings: string; created_at: string; draft: string | null; draft_rev: number }>(
     db,
@@ -275,7 +293,7 @@ export function getImport(db: Db, ledgerId: number, batchId: number) {
     const converted = onDate !== null ? { amount: Math.round(r.amount * onDate), rate: onDate, date: r.date } : convert(db, r.amount, r.currency, baseCurrency);
     // Подсказки тегов считаются при каждом открытии: учитывают и то, что отмечено после загрузки выписки
     const tagHints = predictTags(tagHistory, { kind: r.amount > 0 && !isRefund(r) ? 'income' : 'expense', merchant, text: r.details, fundId: r.suggestedFundId, amount: converted?.amount ?? null }).hints;
-    return { ...r, suggestedTags: JSON.parse(r.suggestedTags) as string[], tagHints, baseAmount: converted?.amount ?? null, rate: converted?.rate ?? null, rateDate: converted?.date ?? null };
+    return { ...r, suggestedTags: JSON.parse(r.suggestedTags) as string[], tagHints, skipGroup: skipGroup((r as { hint?: string }).hint ?? ''), baseAmount: converted?.amount ?? null, rate: converted?.rate ?? null, rateDate: converted?.date ?? null };
   });
   const closedMonths = all<{ ym: string }>(db, 'SELECT ym FROM closed_months WHERE ledger_id = ?', ledgerId).map((m) => m.ym);
   return {

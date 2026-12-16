@@ -16,6 +16,12 @@ function dayWord(n: number): string {
   return d === 1 && h !== 11 ? 'день' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'дня' : 'дней';
 }
 
+/** «2026-12-15 20:30:00» в UTC → день по часам телефона */
+function localDay(utc: string): string {
+  const d = new Date(`${utc.replace(' ', 'T')}Z`);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function PaceBanner({ alerts }: { alerts: PaceAlert[] }) {
   if (!alerts.length) return null;
   return (
@@ -189,6 +195,11 @@ export function MonthScreen({ view = 'month', base, userId, ym, currentYm, onYm,
           {d.settledUntil && <> · расчёт по {dayMonth(d.settledUntil)}</>} ›
         </button>
       ))}
+      {data.lastImportAt && (
+        <button className="banner info as-button" onClick={() => onImport()}>
+          Последняя выписка загружена {dayMonth(localDay(data.lastImportAt))} ›
+        </button>
+      )}
 
       <PaceBanner alerts={data.paceAlerts} />
       {actionsOnTop && monthActions}

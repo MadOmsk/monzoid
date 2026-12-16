@@ -32,6 +32,12 @@ function isTransferLike(row: StatementRow): boolean {
   return /Перевод|Пополнение/.test(row.op) && !/Безвозмездный/.test(row.details);
 }
 
+/** «+50 000 KZT 08.12» для подсказок: с чем нашлась пара */
+function brief(row: StatementRow): string {
+  const sum = (Math.abs(row.amount) / 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 }).replace(/[\u00a0\u202f]/g, ' ');
+  return `${row.amount > 0 ? '+' : '−'}${sum} ${row.currency} ${row.date.slice(8, 10)}.${row.date.slice(5, 7)}`;
+}
+
 function daysBetween(a: string, b: string): number {
   return Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 }
@@ -70,10 +76,10 @@ export function suggestActions(rows: StatementRow[], members: { userId: number; 
         (!key || merchantKey(r.details) === key),
     );
     if (match) {
-      for (const r of [refund, match]) {
-        out.set(r.hash, { action: 'skip', hint: 'Покупка и её отмена на одну сумму' });
-        used.add(r.hash);
-      }
+      out.set(match.hash, { action: 'skip', hint: `Покупка и её отмена на одну сумму: отмена ${brief(refund)}` });
+      out.set(refund.hash, { action: 'skip', hint: `Покупка и её отмена на одну сумму: покупка ${brief(match)}` });
+      used.add(refund.hash);
+      used.add(match.hash);
     }
   }
 
@@ -92,10 +98,10 @@ export function suggestActions(rows: StatementRow[], members: { userId: number; 
       )
       .sort((a, b) => daysBetween(a.date, out_.date) - daysBetween(b.date, out_.date))[0];
     if (match) {
-      for (const r of [out_, match]) {
-        out.set(r.hash, { action: 'skip', hint: 'Похоже на перевод между своими картами: есть встречная сумма' });
-        used.add(r.hash);
-      }
+      out.set(out_.hash, { action: 'skip', hint: `Похоже на перевод между своими картами: встречное зачисление ${brief(match)}` });
+      out.set(match.hash, { action: 'skip', hint: `Похоже на перевод между своими картами: встречное списание ${brief(out_)}` });
+      used.add(out_.hash);
+      used.add(match.hash);
     }
   }
 

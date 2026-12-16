@@ -28,6 +28,37 @@ interface Draft {
   earnedBy: number | '';
   /** С какой строкой слита (action = 'merge') */
   mergeInto: number | '';
+  /** Человек нажал «Подтвердить»: операция во вкладке «Готово» (или «Пропуск»). В старых черновиках поля нет */
+  confirmed?: boolean;
+}
+
+type Tab = 'todo' | 'done' | 'skip';
+
+const SKIP_GROUPS: [ImportRow['skipGroup'] | 'manual', string][] = [
+  ['transfer', 'Между своими счетами'],
+  ['repeat', 'Уже были в прошлых выписках'],
+  ['settled', 'Проведены банком'],
+  ['cancel', 'Покупка и её отмена'],
+  ['other', 'Другое'],
+  ['manual', 'Пропущены тобой'],
+];
+const GROUP_PREVIEW = 5;
+
+/** Чего не хватает, чтобы подтвердить операцию: подпись неактивной кнопки. */
+function missing(row: ImportRow, d: Draft, blocked: boolean, drafts: Record<number, Draft>, rows: ImportRow[]): string {
+  if (blocked && d.action !== 'skip') return 'Этот месяц внести нельзя, только пропустить';
+  const amounts = d.parts.map((p) => parseMoney(p.amount));
+  if (d.action === 'settlement' && d.userId === '') return 'Нужно выбрать, кому выплата';
+  if (d.action === 'expense') {
+    if (effectiveAmount(row, drafts, rows) === 0) return 'Вместе с объединёнными выходит 0, лучше пропустить';
+    if (d.parts.some((p) => p.fundId === '')) return d.parts.length > 1 ? 'Нужно выбрать фонд каждой части' : 'Нужно выбрать фонд';
+    if (d.parts.length > 1 || row.rate !== 1) {
+      if (amounts.some((v) => v === null || v <= 0)) return 'Нужно указать суммы';
+      return 'Части должны давать всю сумму';
+    }
+  }
+  if (amounts.some((v) => v === null || v <= 0)) return 'Нужно указать сумму';
+  return 'Операцию нужно заполнить';
 }
 
 export function ImportScreen({ base, isAdmin, batchId, onClose, onChanged }: { base: string; isAdmin: boolean; batchId?: number; onClose: () => void; onChanged: () => Promise<void> }) {
@@ -271,7 +302,6 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
   const { data: incomeOptions } = useLoad<IncomeCategoryOption[]>(isAdmin ? `${base}/incomes/category-options` : null);
   const { drafts, setDrafts, saveState, saveNow, notice, fatal } = useDraftSync(base, batchId, data, isAdmin);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [showSkipped, setShowSkipped] = useState(false);
   const [sending, setSending] = useState(false);
   useUnsaved(saveState !== 'saved' && !fatal);
 
@@ -283,64 +313,98 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
   useBack(true, 1, () => void leave());
 
   const rows = data?.rows ?? [];
+  const [tab, setTab] = useState<Tab>('todo');
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const blockReason = (row: ImportRow): string | null => {
     const ym = row.date.slice(0, 7);
     if (data && ym < data.startYm) return `Учёт в бюджете начинается с месяца «${monthName(data.startYm)}»`;
     if (data?.closedMonths.includes(ym)) return `Месяц «${monthName(ym)}» закрыт`;
     return null;
   };
-  const ready = rows.filter((r) => drafts[r.id] && isReady(r, drafts[r.id], !!blockReason(r), drafts, rows));
+  const readyOf = (r: ImportRow) => !!drafts[r.id] && isReady(r, drafts[r.id], !!blockReason(r), drafts, rows);
+  /** Где строка: пропуск, который предложило приложение, сразу во «Пропуске»; остальное после «Подтвердить». */
+  const tabOf = (r: ImportRow): Tab => {
+    const d = drafts[r.id];
+    if (d.action === 'skip') return r.suggestedAction === 'skip' || d.confirmed ? 'skip' : 'todo';
+    if (d.action === 'merge') {
+      const target = rows.find((x) => x.id === d.mergeInto);
+      return target && drafts[target.id]?.action === 'expense' && drafts[target.id].confirmed && readyOf(target) && readyOf(r) ? 'done' : 'todo';
+    }
+    return d.confirmed && readyOf(r) ? 'done' : 'todo';
+  };
+  const known = rows.filter((r) => drafts[r.id]);
+  const byTab = (t: Tab) => known.filter((r) => tabOf(r) === t);
+  const todo = byTab('todo');
+  const done = byTab('done');
+  const skipped = byTab('skip');
+  const ready = rows.filter(readyOf);
   const earliest = rows.map((r) => r.date.slice(0, 7)).sort()[0];
   const canMoveStart = isAdmin && !!data && !!earliest && earliest < data.startYm && data.closedMonths.length === 0;
   const hasEarly = !!data && !!earliest && earliest < data.startYm;
-  const skipping = ready.filter((r) => drafts[r.id].action === 'skip').length;
-  const merging = ready.filter((r) => drafts[r.id].action === 'merge').length;
-  const posting = ready.length - skipping - merging;
-  const uncommented = rows.filter((r) => drafts[r.id] && lacksComment(drafts[r.id])).length;
-  const open = rows.length - ready.length;
+  const merging = done.filter((r) => drafts[r.id].action === 'merge').length;
+  const posting = done.length - merging;
+  const uncommented = done.filter((r) => lacksComment(drafts[r.id])).length;
+  const open = todo.length;
 
   if (error) return <div className="screen"><Header title="Проверка" onBack={onClose} /><Banner kind="error">{error}</Banner></div>;
   if (!data || !funds) return <div className="screen"><Spinner /></div>;
 
   const activeFunds = funds.filter((f) => !f.archived);
+  const fundName = (id: number | '') => {
+    const f = funds.find((x) => x.id === id);
+    return f ? `${f.emoji ? `${f.emoji} ` : ''}${f.name}` : '?';
+  };
+  const memberName = (id: number | '') => memberLabel(members?.find((m) => m.userId === id)?.name ?? '?');
   const update = (id: number, patch: Partial<Draft>) =>
     setDrafts((current) => {
       const next = { ...current, [id]: { ...current[id], ...patch } };
-      // Первый выбранный фонд подставляется в незаполненные операции того же магазина
+      // Первый выбранный фонд подставляется в незаполненные операции того же магазина. Подтверждённые не трогаем
       const fundId = patch.parts?.length === 1 ? patch.parts[0].fundId : '';
       const source = rows.find((r) => r.id === id);
       // Так же и с тегами: операции того же магазина без тегов получают выбранные
       if (patch.tags?.length && source) {
         for (const r of rows) {
           const d = next[r.id];
-          if (r.id !== id && r.details === source.details && d?.tags.length === 0) next[r.id] = { ...d, tags: patch.tags };
+          if (r.id !== id && r.details === source.details && d?.tags.length === 0 && !d.confirmed) next[r.id] = { ...d, tags: patch.tags };
         }
       }
       if (fundId !== '' && source) {
         for (const r of rows) {
           const d = next[r.id];
-          if (r.id !== id && r.details === source.details && d?.action === 'expense' && d.parts.length === 1 && d.parts[0].fundId === '') {
+          if (r.id !== id && r.details === source.details && d?.action === 'expense' && d.parts.length === 1 && d.parts[0].fundId === '' && !d.confirmed) {
             next[r.id] = { ...d, parts: [{ ...d.parts[0], fundId }] };
           }
         }
       }
       return next;
     });
-  const visible = rows.filter((r) => drafts[r.id] && (showSkipped || drafts[r.id].action !== 'skip' || r.suggestedAction !== 'skip'));
-  const hiddenSkips = rows.filter((r) => drafts[r.id]?.action === 'skip' && r.suggestedAction === 'skip').length;
-  // Причины автоматического пропуска одной строкой, чтобы скрытое было видно сразу
-  const skipReasons = [...rows
-    .filter((r) => drafts[r.id]?.action === 'skip' && r.suggestedAction === 'skip')
-    .reduce((m, r) => {
-      const h = r.hint ?? '';
-      const reason = h.startsWith('Уже была') ? 'уже были в прошлых выписках'
-        : h.startsWith('Банк провёл') ? 'проведены банком, уже учтены «в обработке»'
-        : /перевод|Пополнение/i.test(h) ? 'переводы между своими счетами'
-        : /отмена/i.test(h) ? 'покупка и её отмена'
-        : 'другое';
-      return m.set(reason, (m.get(reason) ?? 0) + 1);
-    }, new Map<string, number>())
-    .entries()];
+  /** Вернуть операцию на проверку: из «Готово» правкой, из «Пропуска» внесением. */
+  const reopen = (r: ImportRow) => {
+    const d = drafts[r.id];
+    if (d.action === 'skip') {
+      const back = r.suggestedAction === 'skip' || (!isAdmin && (r.suggestedAction === 'income' || r.suggestedAction === 'settlement')) ? 'expense' : r.suggestedAction;
+      update(r.id, { action: back, confirmed: false });
+    } else if (d.action === 'merge') update(r.id, { action: 'expense', mergeInto: '', confirmed: false });
+    else update(r.id, { confirmed: false });
+  };
+
+  // Итог по фондам из подтверждённого: расход с минусом, возврат с плюсом
+  const totals = new Map<string, { label: string; sum: number; count: number }>();
+  const add = (key: string, label: string, sum: number) => {
+    const t = totals.get(key) ?? { label, sum: 0, count: 0 };
+    totals.set(key, { label, sum: t.sum + sum, count: t.count + 1 });
+  };
+  for (const r of done) {
+    const d = drafts[r.id];
+    const decision = toDecision(r, d, drafts, rows) as { action: string; parts?: { fundId: number; amount: number | null }[]; amount?: number | null };
+    if (d.action === 'expense') {
+      const sign = effectiveAmount(r, drafts, rows) < 0 ? -1 : 1;
+      for (const p of decision.parts ?? []) add(`f${p.fundId}`, fundName(p.fundId), sign * (p.amount ?? 0));
+    } else if (d.action === 'income') add('income', 'Доход', r.rate === 1 ? r.amount : (decision.amount ?? 0));
+    else if (d.action === 'settlement') add(`s${d.userId}`, `Выплата: ${memberName(d.userId)}`, -(r.rate === 1 ? Math.abs(r.amount) : (decision.amount ?? 0)));
+  }
+  const totalLines = [...totals.values()].sort((a, b) => a.sum - b.sum);
+  const spent = [...totals.entries()].filter(([k]) => k.startsWith('f')).reduce((s, [, t]) => s + t.sum, 0);
 
   async function moveStart() {
     try {
@@ -356,7 +420,7 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
   async function send() {
     if (open > 0) return;
     const warning = uncommented ? `Без комментария: ${uncommented}, их могли не проверить. ` : '';
-    if (!(await confirmAction(`${warning}Отправить выписку в учёт? Внести: ${posting}${merging ? `, объединить: ${merging}` : ''}, пропустить: ${skipping}. Отправку можно будет отменить.`))) return;
+    if (!(await confirmAction(`${warning}Отправить выписку в учёт? Внести: ${posting}${merging ? `, объединить: ${merging}` : ''}, пропустить: ${skipped.length}. Отправку можно будет отменить.`))) return;
     setSending(true);
     try {
       // Черновик сохраняется и при отправке: после отмены отправки вернётся ровно он
@@ -373,7 +437,9 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
   }
 
   async function cancelAll() {
-    if (!(await confirmAction(`Отменить всю выписку? Все операции (${rows.length}) будут пропущены, в учёт ничего не попадёт. Вернуть выписку на проверку можно в «Отправленных выписках».`))) return;
+    const checked = done.length + skipped.filter((r) => drafts[r.id].confirmed).length;
+    const progress = checked ? ` Уже проверено: ${checked}, эти решения сохранятся в черновике.` : '';
+    if (!(await confirmAction(`Удалить черновик выписки? Все операции (${rows.length}) будут пропущены, в учёт ничего не попадёт.${progress} Вернуть выписку на проверку можно в «Ещё → Отправленные выписки».`))) return;
     setSending(true);
     try {
       if (!(await saveNow())) throw new Error('Черновик не сохранился, проверь связь и попробуй ещё раз.');
@@ -387,16 +453,46 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
     }
   }
 
+  const card = (row: ImportRow) => (
+    <ReviewCard
+      key={row.id}
+      base={base}
+      row={row}
+      draft={drafts[row.id]}
+      funds={activeFunds}
+      members={members ?? []}
+      tagOptions={(allTags ?? []).map((t) => t.name)}
+      incomeOptions={incomeOptions ?? []}
+      baseCurrency={data.baseCurrency}
+      isAdmin={isAdmin}
+      ready={readyOf(row)}
+      blockReason={blockReason(row)}
+      missing={missing(row, drafts[row.id], !!blockReason(row), drafts, rows)}
+      effective={effectiveAmount(row, drafts, rows)}
+      mergedWith={rows.filter((r) => drafts[r.id]?.action === 'merge' && drafts[r.id].mergeInto === row.id)}
+      mergeOptions={rows.filter((r) => r.id !== row.id && r.currency === data.baseCurrency && drafts[r.id]?.action === 'expense')}
+      onChange={(patch) => update(row.id, patch)}
+    />
+  );
+
+  const doneLabel = (r: ImportRow) => {
+    const d = drafts[r.id];
+    if (d.action === 'merge') {
+      const target = rows.find((x) => x.id === d.mergeInto);
+      return [`Объединена с «${target ? target.details || target.op : '?'}»`];
+    }
+    if (d.action === 'income') return ['Доход'];
+    if (d.action === 'settlement') return [`Выплата: ${memberName(d.userId)}`];
+    if (d.parts.length === 1) return [fundName(d.parts[0].fundId)];
+    return d.parts.map((p) => `${fundName(p.fundId)} ${p.amount}`);
+  };
+  const comment = (d: Draft) => d.comment || d.parts.map((p) => p.comment).filter(Boolean).join(', ');
+
   return (
     <div className="screen with-footer">
       <Header title="Проверка выписки" onBack={() => void leave()} />
       {fatal && <Banner kind="error">{fatal}</Banner>}
       {notice && <Banner kind="info">{notice}</Banner>}
-      {rows.length > 0 && (
-        <div className="btn-row">
-          <Button small disabled={sending} onClick={cancelAll}>Отменить всю выписку</Button>
-        </div>
-      )}
       {data.warnings.map((w) => <Banner key={w} kind="warn">{w}</Banner>)}
       {saveError && <Banner kind="error">{saveError}</Banner>}
       {rows.length === 0 && <Banner kind="ok">Новых операций нет.</Banner>}
@@ -408,45 +504,107 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
       )}
       {canMoveStart && <Button onClick={moveStart}>Начать учёт с месяца «{monthName(earliest)}»</Button>}
 
-      {hiddenSkips > 0 && (
-        <Banner kind="info">
-          Отмечены «Пропустить» автоматически: {skipReasons.map(([reason, n]) => `${reason} (${n})`).join(', ')}. Если что-то из них нужно внести, открой и выбери фонд.{' '}
-          <Button small onClick={() => setShowSkipped(!showSkipped)}>
-            {showSkipped ? 'Скрыть пропускаемые' : `Показать пропускаемые: ${hiddenSkips}`}
-          </Button>
-        </Banner>
+      {rows.length > 0 && (
+        <Segmented<Tab>
+          value={tab}
+          options={[['todo', `Проверить ${todo.length}`], ['done', `Готово ${done.length}`], ['skip', `Пропуск ${skipped.length}`]]}
+          onChange={setTab}
+        />
       )}
 
-      <ul className="review-list">
-        {visible.map((row) => (
-          <ReviewCard
-            key={row.id}
-            base={base}
-            row={row}
-            draft={drafts[row.id]}
-            funds={activeFunds}
-            members={members ?? []}
-            tagOptions={(allTags ?? []).map((t) => t.name)}
-            incomeOptions={incomeOptions ?? []}
-            baseCurrency={data.baseCurrency}
-            isAdmin={isAdmin}
-            ready={isReady(row, drafts[row.id], !!blockReason(row), drafts, rows)}
-            blockReason={blockReason(row)}
-            effective={effectiveAmount(row, drafts, rows)}
-            mergedWith={rows.filter((r) => drafts[r.id]?.action === 'merge' && drafts[r.id].mergeInto === row.id)}
-            mergeOptions={rows.filter((r) => r.id !== row.id && r.currency === data.baseCurrency && drafts[r.id]?.action === 'expense')}
-            onChange={(patch) => update(row.id, patch)}
-          />
-        ))}
-      </ul>
+      {tab === 'todo' && (
+        <>
+          {totalLines.length > 0 && (
+            <button type="button" className="fund-totals as-button" onClick={() => setTab('done')}>
+              <span className="muted small">Уже подтверждено {done.length}: итог по фондам ›</span>
+              <span className="small">{totalLines.slice(0, 3).map((t) => `${t.label} ${signed(t.sum)}`).join(' · ')}{totalLines.length > 3 && ` · ещё ${totalLines.length - 3}`}</span>
+            </button>
+          )}
+          {rows.length > 0 && todo.length === 0 && <Banner kind="ok">Все операции проверены, выписку можно отправлять.</Banner>}
+          <ul className="review-list">{todo.map(card)}</ul>
+        </>
+      )}
+
+      {tab === 'done' && (
+        <>
+          {totalLines.length > 0 && (
+            <div className="fund-totals">
+              <span className="muted small">Итог по фондам: что войдёт в учёт</span>
+              {totalLines.map((t) => (
+                <div className="line" key={t.label}>
+                  <span>{t.label} <small className="muted">· {t.count}</small></span>
+                  <b className={t.sum > 0 ? 'positive' : ''}>{signed(t.sum)}</b>
+                </div>
+              ))}
+              {spent !== 0 && <div className="line total"><span>Расходы всего</span><b>{signed(spent)}</b></div>}
+            </div>
+          )}
+          {done.length === 0 && <p className="muted">Здесь появятся операции, которые ты подтвердил во вкладке «Проверить».</p>}
+          <ul className="review-list">
+            {done.map((r) => (
+              <li key={r.id} className="done-row">
+                <div className="main">
+                  <div className="entry-main">
+                    <span className="entry-title">{r.details || r.op}</span>
+                    <b className={r.amount > 0 ? 'positive' : ''}>{signed(r.rate === 1 ? r.amount : Math.sign(r.amount) * Math.abs(r.baseAmount ?? 0))}</b>
+                  </div>
+                  <small className="muted">{dayMonth(r.date)} · {BANK_NAMES[r.bank] ?? r.bank}{comment(drafts[r.id]) && ` · ${comment(drafts[r.id])}`}</small>
+                  <div>{doneLabel(r).map((l) => <span key={l} className="chip">{l}</span>)}</div>
+                </div>
+                <button type="button" className="link" onClick={() => reopen(r)}>Изменить</button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {tab === 'skip' && (
+        <>
+          <p className="muted small">Эти операции не попадут в учёт. Те, что приложение пропустило само, подписаны причиной. «Внести» вернёт операцию во вкладку «Проверить».</p>
+          {SKIP_GROUPS.map(([group, title]) => {
+            const list = skipped.filter((r) => (group === 'manual' ? r.suggestedAction !== 'skip' : r.suggestedAction === 'skip' && r.skipGroup === group));
+            if (!list.length) return null;
+            const open = expanded.has(group);
+            return (
+              <div className="skip-group" key={group}>
+                <div className="line"><b>{title}</b><span className="muted">{list.length}</span></div>
+                {(open ? list : list.slice(0, GROUP_PREVIEW)).map((r) => (
+                  <div className="skip-row" key={r.id}>
+                    <div className="main">
+                      <div className="entry-main">
+                        <span className="entry-title">{r.details || r.op}</span>
+                        <span className={r.amount > 0 ? 'positive' : ''}>{r.rate === 1 ? signed(r.amount) : `${r.amount > 0 ? '+' : ''}${r.amount / 100} ${r.currency}`}</span>
+                      </div>
+                      <small className="muted">{dayMonth(r.date)} · {BANK_NAMES[r.bank] ?? r.bank} · {r.op}</small>
+                      {group !== 'manual' && r.hint && <small className="skip-reason">{r.hint.replace(/\. Если это другая операция.*$/, '')}</small>}
+                    </div>
+                    <button type="button" className="link" onClick={() => reopen(r)}>Внести</button>
+                  </div>
+                ))}
+                {list.length > GROUP_PREVIEW && (
+                  <button type="button" className="link" onClick={() => setExpanded(new Set(open ? [...expanded].filter((g) => g !== group) : [...expanded, group]))}>
+                    {open ? 'Свернуть' : `Показать ещё ${list.length - GROUP_PREVIEW}`}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {skipped.length === 0 && <p className="muted">Пропускаемых операций нет.</p>}
+        </>
+      )}
+
+      {rows.length > 0 && (
+        <div className="btn-row">
+          <Button small disabled={sending} onClick={cancelAll}>Удалить черновик</Button>
+        </div>
+      )}
 
       {rows.length > 0 && (
         <div className="footer-bar">
-          <div>
-            <div>Внести: <b>{posting}</b>{merging > 0 && <> · объединить: <b>{merging}</b></>} · пропустить: <b>{skipping}</b></div>
-            {uncommented > 0 && <small className="negative">Без комментария: {uncommented}. </small>}
+          <div className="footer-progress">
+            <div>{open > 0 ? <>Осталось проверить: <b>{open}</b> из {rows.length}</> : <>Внести: <b>{posting}</b>{merging > 0 && <> · объединить: <b>{merging}</b></>} · пропустить: <b>{skipped.length}</b></>}</div>
+            <div className="progress"><div style={{ width: `${Math.round(((rows.length - open) / rows.length) * 100)}%` }} /></div>
             <small className="muted">
-              {open > 0 ? `Не заполнено: ${open}. Отправить можно, когда заполнены все. ` : ''}
               {saveState === 'saving' ? 'Сохраняю черновик…' : saveState === 'failed' ? 'Черновик не сохранился, пробую ещё раз. Проверь связь.' : 'Черновик сохранён.'}
             </small>
           </div>
@@ -457,7 +615,7 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
   );
 }
 
-function ReviewCard({ base, row, draft, funds, members, tagOptions, incomeOptions, baseCurrency, isAdmin, ready, blockReason, effective, mergedWith, mergeOptions, onChange }: {
+function ReviewCard({ base, row, draft, funds, members, tagOptions, incomeOptions, baseCurrency, isAdmin, ready, blockReason, missing, effective, mergedWith, mergeOptions, onChange }: {
   base: string;
   row: ImportRow;
   draft: Draft;
@@ -469,6 +627,8 @@ function ReviewCard({ base, row, draft, funds, members, tagOptions, incomeOption
   isAdmin: boolean;
   ready: boolean;
   blockReason: string | null;
+  /** Чего не хватает для «Подтвердить» */
+  missing: string;
   effective: number;
   mergedWith: ImportRow[];
   mergeOptions: ImportRow[];
@@ -491,10 +651,10 @@ function ReviewCard({ base, row, draft, funds, members, tagOptions, incomeOption
     );
   }
   // Отдельный компонент: у редактируемой карточки свои хуки, а объединённая строка без них
-  return <EditCard base={base} row={row} draft={draft} funds={funds} members={members} tagOptions={tagOptions} incomeOptions={incomeOptions} baseCurrency={baseCurrency} isAdmin={isAdmin} ready={ready} blockReason={blockReason} effective={effective} mergedWith={mergedWith} mergeOptions={mergeOptions} onChange={onChange} />;
+  return <EditCard base={base} row={row} draft={draft} funds={funds} members={members} tagOptions={tagOptions} incomeOptions={incomeOptions} baseCurrency={baseCurrency} isAdmin={isAdmin} ready={ready} blockReason={blockReason} missing={missing} effective={effective} mergedWith={mergedWith} mergeOptions={mergeOptions} onChange={onChange} />;
 }
 
-function EditCard({ base, row, draft, funds, members, tagOptions, incomeOptions, baseCurrency, isAdmin, ready, blockReason, effective, mergedWith, mergeOptions, onChange }: Parameters<typeof ReviewCard>[0]) {
+function EditCard({ base, row, draft, funds, members, tagOptions, incomeOptions, baseCurrency, isAdmin, ready, blockReason, missing, effective, mergedWith, mergeOptions, onChange }: Parameters<typeof ReviewCard>[0]) {
   const options: [Action, string][] = [['expense', effective > 0 ? 'Возврат' : 'Расход']];
   if (isAdmin && row.amount > 0) options.push(['income', 'Доход']);
   if (isAdmin && row.amount < 0 && /Перевод/.test(row.op)) options.push(['settlement', 'Выплата']);
@@ -640,6 +800,9 @@ function EditCard({ base, row, draft, funds, members, tagOptions, incomeOptions,
           {members.map((m) => <option key={m.userId} value={m.userId}>{memberLabel(m.name)}</option>)}
         </Select>
       )}
+      <Button primary={ready} disabled={!ready} onClick={() => onChange({ confirmed: true })}>
+        {!ready ? missing : draft.action === 'skip' ? 'Подтвердить пропуск' : 'Подтвердить ✓'}
+      </Button>
     </li>
   );
 }
