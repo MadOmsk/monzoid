@@ -296,7 +296,7 @@ function Review({ base, isAdmin, batchId, onClose, onChanged }: { base: string; 
     <div className="screen with-footer">
       <Header title="Проверка выписки" onBack={() => leaveForm(onClose)} />
       {rows.length > 0 && (
-        <div className="inline-form">
+        <div className="btn-row">
           <Button small disabled={sending} onClick={cancelAll}>Отменить всю выписку</Button>
         </div>
       )}
