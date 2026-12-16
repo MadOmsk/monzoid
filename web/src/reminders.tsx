@@ -214,7 +214,11 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
   const sameSchedule = !!reminder && !onlyThis && period === (reminder.repeat ?? 'once') && time === startTime && mode !== 'exact' && beforeMin === oldBefore
     && (period === 'once' ? date === startDate : period === 'week' ? weekday === new Date(`${startDate}T12:00`).getDay() : monthDay === (reminder.anchorDay ?? Number(startDate.slice(8, 10))));
   const dueDate = shownPeriod === 'once' ? date : sameSchedule ? startDate : nextDue(period, weekday, monthDay, time, beforeMin);
-  const remindAt = mode === 'exact' && shownPeriod === 'once' ? new Date(exact).getTime() : dueMoment(dueDate, time) - beforeMin * 60_000;
+  const plannedRemind = mode === 'exact' && shownPeriod === 'once' ? new Date(exact).getTime() : dueMoment(dueDate, time) - beforeMin * 60_000;
+  // Перенос одного раза откладывает платёж: если «за …» уводит напоминание в прошлое, напомню в момент оплаты,
+  // иначе платёж так и остался бы несработавшим вверху «Операций»
+  const movedLate = onlyThis && plannedRemind <= Date.now() && dueMoment(dueDate, time) > Date.now();
+  const remindAt = movedLate ? dueMoment(dueDate, time) : plannedRemind;
 
   async function save() {
     const value = amount.trim() ? (pot ? parseUnits(amount) : parseMoney(amount)) : null;
@@ -222,6 +226,7 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
     if (pot && value === null) return setError(`Укажи сумму в ${payPot ? symbol(payPot.currency) : 'валюте'}.`);
     if (!date || !time || !remindAt) return setError('Укажи дату и время.');
     if (onlyThis) {
+      if (remindAt <= Date.now()) return setError('Выбери дату и время оплаты позже текущих.');
       try {
         await api.post(`${base}/reminders/${reminder.id}/move`, { dueDate, dueTime: time, remindAt });
         onClose();
@@ -336,6 +341,7 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
       <p className="muted small">
         {remindAt ? <>Ближайшая оплата {dayMonth(dueDate)} в {time}, напомню {whenText(remindAt)}.</> : 'Укажи дату и время.'}
         {shownPeriod !== 'once' && ' Следующий платёж появится сам после подтверждения или пропуска.'}
+        {movedLate && ' Раньше напоминание было бы уже в прошлом, поэтому напомню в момент оплаты.'}
         {remindAt && remindAt <= Date.now() && ' Напоминание уже в прошлом: платёж сразу появится в «Операциях».'}
       </p>
       <Button primary onClick={save}>{reminder ? 'Сохранить' : 'Запланировать'}</Button>
