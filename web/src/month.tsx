@@ -171,6 +171,13 @@ export function MonthScreen({ view = 'month', base, userId, ym, currentYm, onYm,
 
   return (
     <>
+      {/* Выписки, которые ждут человека, выше всего остального */}
+      {imports?.map((b) => (
+        <button key={b.id} className="banner warn as-button" onClick={() => onImport(b.id)}>
+          Выписка ждёт проверки: {b.pending} операций. Продолжить ›
+        </button>
+      ))}
+      <StatementQueue base={base} userId={userId} onImport={onImport} />
       {report.closed && <Banner>Месяц закрыт, суммы зафиксированы.</Banner>}
       {remindClose && (
         <Banner kind="warn">
@@ -285,14 +292,6 @@ export function MonthScreen({ view = 'month', base, userId, ym, currentYm, onYm,
         {interestFree !== 0 && ` Проценты, выплаченные в свободные (${money(interestFree)}), уже в строке свободных.`}
         {!report.closed && ' Изменится, если добавятся доходы, траты или поменяется план.'}
       </p>
-
-      {imports?.map((b) => (
-        <button key={b.id} className="banner warn as-button" onClick={() => onImport(b.id)}>
-          Выписка ждёт проверки: {b.pending} операций. Продолжить ›
-        </button>
-      ))}
-
-      <StatementQueue base={base} userId={userId} onImport={onImport} />
 
       {!report.closed && <Button primary onClick={() => onImport()}>Загрузить выписку</Button>}
 
