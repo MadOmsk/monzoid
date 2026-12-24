@@ -23,6 +23,9 @@ type MonthSub = 'month' | 'funds' | 'entries' | 'reminders';
 const isMonthSub = (t: Tab): t is MonthSub => t === 'month' || t === 'funds' || t === 'entries' || t === 'reminders';
 const MAIN_TABS: [Tab, string][] = [['month', 'Месяц'], ['history', 'Статистика'], ['pots', 'Вклады'], ['base', 'Бюджет'], ['more', 'Ещё']];
 
+/** Названия вкладок в верхней строке; на «Месяце», «Фондах» и «Бюджете» там имя бюджета. */
+const BAR_TITLES: Partial<Record<Tab, string>> = { history: 'Статистика', pots: 'Вклады и активы', more: 'Ещё' };
+
 function readStored(): number | null {
   try {
     return Number(localStorage.getItem(LEDGER_KEY)) || null;
@@ -245,8 +248,8 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
     <div className="app">
       <div className="screen with-bar">
         <div className="top-bar">
-          {/* Название «Статистики» и «Вкладов» в этой же строке, чтобы заголовок не занимал место над содержимым */}
-          <span className="ledger-name">{tab === 'month' || tab === 'funds' ? ledger.name : tab === 'history' ? 'Статистика' : tab === 'pots' ? 'Вклады и активы' : ''}</span>
+          {/* Название раздела или бюджета в этой же строке, чтобы заголовок не занимал место над содержимым */}
+          <span className="ledger-name">{tab === 'month' || tab === 'funds' || tab === 'base' ? ledger.name : BAR_TITLES[tab]}</span>
           <Bell count={unseen} onClick={openNotices} />
         </div>
         {inviteError && <Banner kind="error">{inviteError}</Banner>}

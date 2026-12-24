@@ -68,7 +68,6 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
   if (section === 'base') {
     return (
       <>
-        <h1>{ledger.name}</h1>
         {link('me', 'Я в этом бюджете')}
         {isAdmin && link('members', 'Участники')}
         {isAdmin && link('funds', 'Фонды')}
@@ -83,7 +82,6 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
   }
   return (
     <>
-      <h1>Ещё</h1>
       {link('mine', 'Уведомления', me.user.notify ? 'включены' : 'выключены')}
       {link('appearance', 'Оформление')}
       {link('ledgers', 'Мои бюджеты', ledger.name)}
