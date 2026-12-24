@@ -87,7 +87,6 @@ export function HistoryScreen({ base, startYm, currentYm, isAdmin, currency }: {
 
   return (
     <>
-      <h1>Статистика</h1>
       {/* Вкладки и переключатель фондов не уходят при прокрутке */}
       <div className="sticky-head">
         {tabs}

@@ -228,10 +228,7 @@ export function PotsScreen({ base, isAdmin, userId, currency, currentYm, openPot
   if (error) return <Banner kind="error">{error}</Banner>;
   if (!data) return <Spinner />;
   return (
-    <>
-      <h1>Вклады и активы</h1>
-      <PotsView base={base} isAdmin={isAdmin} userId={userId} currency={currency} months={data.months.filter((m) => m.closed)} currentYm={currentYm} openPot={openPot} onOpened={onOpened} />
-    </>
+    <PotsView base={base} isAdmin={isAdmin} userId={userId} currency={currency} months={data.months.filter((m) => m.closed)} currentYm={currentYm} openPot={openPot} onOpened={onOpened} />
   );
 }
 
