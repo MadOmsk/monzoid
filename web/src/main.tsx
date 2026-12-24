@@ -1,8 +1,9 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { needsLogin } from './api';
-import { startAndroidShell } from './android';
+import { isAndroidApp, startAndroidShell } from './android';
 import { LoginScreen, returnCode } from './login';
+import { PullRefresh } from './refresh';
 import { UndoToast } from './undo';
 import './styles.css';
 
@@ -15,6 +16,7 @@ createRoot(document.getElementById('root')!).render(
     <>
       <App />
       <UndoToast />
+      {isAndroidApp && <PullRefresh />}
     </>
   ),
 );

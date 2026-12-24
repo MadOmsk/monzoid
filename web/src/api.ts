@@ -29,14 +29,14 @@ export function onLoggedChange(fn: typeof changeListener) {
 
 /** Перезагрузка всех открытых данных, например после отмены изменения. */
 const reloaders = new Set<() => Promise<void>>();
-export function reloadAll() {
-  reloaders.forEach((reload) => void reload());
+export async function reloadAll(): Promise<void> {
+  await Promise.all([...reloaders].map((reload) => reload()));
 }
 
 // Вернулись в приложение (например, из чата с ботом, куда отправили выписку): данные могли измениться, перечитываем
 let hiddenAt = 0;
 function onReturn() {
-  if (hiddenAt && Date.now() - hiddenAt > 2000) reloadAll();
+  if (hiddenAt && Date.now() - hiddenAt > 2000) void reloadAll();
   hiddenAt = 0;
 }
 document.addEventListener('visibilitychange', () => {

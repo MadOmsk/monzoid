@@ -55,7 +55,7 @@ export function UndoToast() {
         if ((await withRecalc((recalc) => api.post(`${current.base}/changes/${id}/revert`, { recalc }))) === null) return;
       }
       setOffer(null);
-      reloadAll();
+      void reloadAll();
     } catch (e) {
       setError((e as Error).message);
     } finally {
