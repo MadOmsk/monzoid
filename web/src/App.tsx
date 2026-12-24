@@ -245,7 +245,8 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
     <div className="app">
       <div className="screen with-bar">
         <div className="top-bar">
-          <span className="ledger-name">{tab === 'month' || tab === 'funds' ? ledger.name : ''}</span>
+          {/* Название «Статистики» и «Вкладов» в этой же строке, чтобы заголовок не занимал место над содержимым */}
+          <span className="ledger-name">{tab === 'month' || tab === 'funds' ? ledger.name : tab === 'history' ? 'Статистика' : tab === 'pots' ? 'Вклады и активы' : ''}</span>
           <Bell count={unseen} onClick={openNotices} />
         </div>
         {inviteError && <Banner kind="error">{inviteError}</Banner>}
