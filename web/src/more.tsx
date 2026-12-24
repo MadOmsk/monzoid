@@ -4,9 +4,10 @@ import { AdjustmentsScreen } from './adjustments';
 import { ChangesScreen } from './changes';
 import { AppearanceScreen, SettingsScreen } from './settings';
 import { NewLedger } from './App';
-import { api, confirmAction, telegram, useLoad, type Fund, type Ledger, type Me, type Member, type Summary } from './api';
+import { api, confirmAction, openTelegramLink, telegram, useLoad, type Fund, type Ledger, type Me, type Member, type Summary } from './api';
 import { numberInput, dayMonth, fundLabel, memberLabel, money, parseMoney, today, toGroupedInput, toInput } from './format';
 import { useBack } from './back';
+import { AppLogins } from './login';
 import { EmojiPicker } from './emoji';
 import { SentImports } from './imports';
 import { TagsManager } from './tags';
@@ -40,6 +41,7 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
   if (page === 'tags') return <SubPage title="Теги" onBack={close}><TagsManager base={base} /></SubPage>;
   if (page === 'invite') return <SubPage title="Пригласить в сервис" onBack={close}><ServiceInvite /></SubPage>;
   if (page === 'news') return <SubPage title="Что нового" onBack={close}><WhatsNew /></SubPage>;
+  if (page === 'logins') return <SubPage title="Вход в приложение" onBack={close}><AppLogins /></SubPage>;
   if (page === 'backup') return <SubPage title="Копии бюджета" onBack={close}><BackupSettings base={base} /></SubPage>;
   if (page === 'ledgers') {
     return (
@@ -86,13 +88,14 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
       {link('appearance', 'Оформление')}
       {link('ledgers', 'Мои бюджеты', ledger.name)}
       {me.isOwner && link('invite', 'Пригласить в сервис')}
+      {link('logins', 'Вход в приложение')}
       {link('news', 'Что нового')}
       <p className="app-version muted small"><img src="/icon.svg" alt="" width={56} height={56} />Monzoid {changelog[0].version}</p>
     </>
   );
 }
 
-type Page = 'mine' | 'me' | 'members' | 'funds' | 'tags' | 'imports' | 'adjustments' | 'changes' | 'settings' | 'appearance' | 'ledgers' | 'invite' | 'backup' | 'news';
+type Page = 'mine' | 'me' | 'members' | 'funds' | 'tags' | 'imports' | 'adjustments' | 'changes' | 'settings' | 'appearance' | 'ledgers' | 'invite' | 'backup' | 'news' | 'logins';
 
 /** Настройки самого человека: уведомления (на все базы) и то, что он может менять о себе в открытой базе. */
 /** Уведомления: личные, одни на все базы. */
@@ -226,8 +229,8 @@ interface Invite {
 }
 
 function shareInvite(invite: Invite, text: string) {
-  if (invite.link && telegram?.openTelegramLink) {
-    telegram.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(invite.link)}&text=${encodeURIComponent(text)}`);
+  if (invite.link) {
+    openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(invite.link)}&text=${encodeURIComponent(text)}`);
   }
 }
 

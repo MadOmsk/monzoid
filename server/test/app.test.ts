@@ -5,6 +5,8 @@ import { buildApp } from '../src/app.js';
 import { verifyInitData } from '../src/auth.js';
 import { handleUpdate, type BotIo, type TgUpdate } from '../src/bot.js';
 import { openDb } from '../src/db.js';
+import { LOGIN_TTL_MS, SESSION_IDLE_MS } from '../src/sessions.js';
+import { ledgerCopy } from '../src/backup.js';
 import { paceAlerts } from '../src/domain.js';
 import { createImportFromRows } from '../src/imports.js';
 import { BATCH_QUIET_MS, reminderAction, takeNotices } from '../src/notify.js';
@@ -3112,5 +3114,94 @@ describe('уведомления', () => {
     expect(await keys()).toContain(`close:${first}`);
     expect((await call(1, 'POST', `${base}/months/${first}/close`)).status).toBe(200);
     expect(await keys()).not.toContain(`close:${first}`);
+  });
+});
+
+describe('вход вне Telegram через бота', () => {
+  function loginSetup() {
+    const db = openDb(':memory:');
+    const app = buildApp({ db, botToken: 'test', botUsername: 'monzoid_bot', ownerIds: [7], suggestFunds: async () => new Map() });
+    const call = async (method: 'GET' | 'POST' | 'DELETE', url: string, options: { body?: unknown; token?: string; headers?: Record<string, string> } = {}) => {
+      const res = await app.inject({ method, url, headers: { ...options.headers, ...(options.token ? { authorization: `Bearer ${options.token}` } : {}) }, ...(options.body ? { payload: options.body as any } : {}) });
+      return { status: res.statusCode, body: res.json() };
+    };
+    const sent: { chat: number; text: string; keyboard: any }[] = [];
+    const io: BotIo = { send: async (chat, text, keyboard) => void sent.push({ chat, text, keyboard }), edit: async () => {}, answer: async () => {}, download: async () => new Uint8Array() };
+    const press = async (user: number, id: string) => {
+      await handleUpdate(db, io, { update_id: 1, message: { message_id: 1, chat: { id: user, type: 'private' }, from: { id: user, first_name: 'Игорь' }, text: `/start login_${id}` } });
+      return /: (\d{6})\n/.exec(sent.at(-1)!.text)?.[1];
+    };
+    const wrong = (code: string) => (code === '000000' ? '000001' : '000000');
+    return { db, call, sent, press, wrong };
+  }
+
+  it('код из бота вместе с секретом приложения даёт сессию, выход её завершает', async () => {
+    const { db, call, sent, press } = loginSetup();
+    const start = (await call('POST', '/api/app-login', { headers: { host: 'monzoid.example:8443', 'x-forwarded-proto': 'https' } })).body;
+    expect(start.link).toBe(`https://t.me/monzoid_bot?start=login_${start.id}`);
+    // До «Старта» в боте кода нет
+    expect((await call('POST', `/api/app-login/${start.id}/finish`, { body: { secret: start.secret, code: '123456' } })).status).toBe(400);
+
+    const code = (await press(7, start.id))!;
+    expect(sent[0].keyboard.inline_keyboard[0][0].url).toBe(`https://monzoid.example:8443/#code=${code}`);
+    // Код без секрета приложения бесполезен
+    expect((await call('POST', `/api/app-login/${start.id}/finish`, { body: { secret: 'x', code } })).status).toBe(410);
+    const { token } = (await call('POST', `/api/app-login/${start.id}/finish`, { body: { secret: start.secret, code } })).body;
+    expect((await call('GET', '/api/me', { token })).body.user).toMatchObject({ id: 7, name: 'Игорь' });
+    // Код одноразовый, в базе нет ни его, ни сессии в открытом виде
+    expect((await call('POST', `/api/app-login/${start.id}/finish`, { body: { secret: start.secret, code } })).status).toBe(410);
+    expect(JSON.stringify(db.prepare('SELECT * FROM sessions').all())).not.toContain(token);
+
+    expect((await call('GET', '/api/sessions', { token })).body.count).toBe(1);
+    await call('DELETE', '/api/sessions/current', { token });
+    expect((await call('GET', '/api/me', { token })).status).toBe(401);
+    expect((await call('GET', '/api/me', { token: 'x' })).status).toBe(401);
+    expect((await call('GET', '/api/me')).status).toBe(401);
+  });
+
+  it('перебор кода, чужой и просроченный вход не проходят', async () => {
+    const { db, call, sent, press, wrong } = loginSetup();
+    const first = (await call('POST', '/api/app-login')).body;
+    const code = (await press(7, first.id))!;
+    // Без https-адреса кнопки возврата нет, код можно скопировать
+    expect(sent[0].keyboard.inline_keyboard).toHaveLength(1);
+    // Заявку, открытую одним человеком, другой не перехватит
+    expect(await press(8, first.id)).toBeUndefined();
+    const attempt = (value: string) => call('POST', `/api/app-login/${first.id}/finish`, { body: { secret: first.secret, code: value } });
+    for (let i = 0; i < 4; i++) expect((await attempt(wrong(code))).status).toBe(400);
+    expect((await attempt(wrong(code))).status).toBe(410);
+    expect((await attempt(code)).status).toBe(410);
+
+    const second = (await call('POST', '/api/app-login')).body;
+    db.prepare('UPDATE app_logins SET expires_at = expires_at - ?').run(LOGIN_TTL_MS + 1000);
+    expect(await press(7, second.id)).toBeUndefined();
+    expect(sent.at(-1)!.text).toContain('устарела');
+  });
+
+  it('выход на всех устройствах, срок сессии и копия бюджета без сессий', async () => {
+    const { db, call, press } = loginSetup();
+    const login = async () => {
+      const start = (await call('POST', '/api/app-login')).body;
+      const code = await press(7, start.id);
+      return (await call('POST', `/api/app-login/${start.id}/finish`, { body: { secret: start.secret, code } })).body.token as string;
+    };
+    const [a, b] = [await login(), await login()];
+    const id = (await call('POST', '/api/ledgers', { token: a, body: { name: 'Семья' } })).body.id;
+
+    const { gunzipSync } = await import('node:zlib');
+    const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { DatabaseSync } = await import('node:sqlite');
+    const dir = mkdtempSync(`${(await import('node:os')).tmpdir()}/monzoid-test-`);
+    writeFileSync(`${dir}/copy.db`, gunzipSync(ledgerCopy(db, id)));
+    const copy = new DatabaseSync(`${dir}/copy.db`);
+    expect(copy.prepare('SELECT count(*) n FROM sessions').get()).toMatchObject({ n: 0 });
+    copy.close();
+    rmSync(dir, { recursive: true });
+
+    db.prepare('UPDATE sessions SET used_at = used_at - ? WHERE rowid = 1').run(SESSION_IDLE_MS + 1000);
+    expect((await call('GET', '/api/me', { token: a })).status).toBe(401);
+    expect((await call('GET', '/api/me', { token: b })).status).toBe(200);
+    await call('DELETE', '/api/sessions', { token: b });
+    expect((await call('GET', '/api/me', { token: b })).status).toBe(401);
   });
 });

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { sessionToken, setSessionToken } from './session';
 
-const tg = (window as any).Telegram?.WebApp;
+// Скрипт Telegram подключён всегда, но вне Telegram initData пустой: тогда его как будто нет
+const webApp = (window as any).Telegram?.WebApp;
+const tg = webApp?.initData ? webApp : undefined;
 
 export const telegram = tg;
 export const startParam: string | undefined = tg?.initDataUnsafe?.start_param;
@@ -8,10 +11,14 @@ export const startParam: string | undefined = tg?.initDataUnsafe?.start_param;
 // Локально приложение открывается без Telegram: /?devUser=1 (работает только при DEV_AUTH=1 на сервере)
 const devUser = new URLSearchParams(location.search).get('devUser');
 
+/** Приложение открыто без Telegram и без сессии: сначала вход через бота (login.tsx) */
+export const needsLogin = () => !tg && !devUser && !sessionToken();
+
 function authHeaders(): Record<string, string> {
   if (tg?.initData) return { Authorization: `tma ${tg.initData}` };
   if (devUser) return { 'X-Dev-User': devUser };
-  return {};
+  const token = sessionToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 /** Слушатель записей, попавших в историю изменений (undo.tsx предлагает их отменить). */
@@ -48,6 +55,11 @@ async function request<T>(method: string, url: string, body?: unknown, form?: Fo
     body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
   });
   const data = await res.json().catch(() => null);
+  // Сессию завершили или она устарела: показываем вход
+  if (res.status === 401 && !tg && sessionToken()) {
+    setSessionToken(null);
+    location.reload();
+  }
   if (!res.ok) throw new ApiError(data?.error ?? 'Сервер недоступен', res.status);
   const changed = res.headers.get('X-Change-Id');
   if (changed && method !== 'GET') changeListener?.(url, method, changed.split(',').map(Number));
@@ -104,6 +116,12 @@ export function useLoad<T>(url: string | null) {
     };
   }, [reload]);
   return { data, error, reload };
+}
+
+/** Ссылка на Telegram: внутри него своим способом, снаружи обычным переходом (Android-приложение откроет Telegram). */
+export function openTelegramLink(url: string) {
+  if (tg?.openTelegramLink) tg.openTelegramLink(url);
+  else window.open(url, '_blank');
 }
 
 export function confirmAction(message: string): Promise<boolean> {

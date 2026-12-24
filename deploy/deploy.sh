@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 (cd server && npx tsx src/statements/version.ts) > server/statements-build.json
 trap 'rm -f server/statements-build.json' EXIT
 
-tar czf - --exclude=.git --exclude=node_modules --exclude=dist --exclude=data --exclude=.env --exclude=.claude --exclude=notepad --exclude='*.pdf' --exclude='*.db' . \
+tar czf - --exclude=.git --exclude=node_modules --exclude=dist --exclude=data --exclude=.env --exclude=./android --exclude=.claude --exclude=notepad --exclude='*.pdf' --exclude='*.db' . \
   | ssh "$TARGET" 'tar xzf - -C /opt/monzoid --no-same-owner'
 
 ssh "$TARGET" 'bash -s' <<'REMOTE'

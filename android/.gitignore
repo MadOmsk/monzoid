@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# Адрес сервера и ключ подписи в публичный репозиторий не попадают
+monzoid.properties
+*.jks
+*.apk

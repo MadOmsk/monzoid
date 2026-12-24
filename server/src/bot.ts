@@ -1,5 +1,6 @@
 import { all, get, type Db } from './db.js';
 import { reminderAction } from './notify.js';
+import { issueCode } from './sessions.js';
 import { assignLedger, describe, enqueueStatement, queued } from './queue.js';
 import { BANK_LIST, parseStatement, StatementError, type ParsedStatement } from './statements/parse.js';
 
@@ -16,6 +17,9 @@ const HELP = `Пришли сюда PDF-выписку банка (${BANK_LIST})
 
 interface TgUser {
   id: number;
+  first_name?: string;
+  last_name?: string;
+  username?: string;
 }
 interface TgMessage {
   message_id: number;
@@ -30,7 +34,8 @@ export interface TgUpdate {
   callback_query?: { id: string; from: TgUser; data?: string; message?: TgMessage };
 }
 
-type Keyboard = { inline_keyboard: ({ text: string; callback_data: string } | { text: string; url: string })[][] };
+type Button = { text: string; callback_data: string } | { text: string; url: string } | { text: string; copy_text: { text: string } };
+type Keyboard = { inline_keyboard: Button[][] };
 
 /** Всё, что бот делает снаружи. В тестах подменяется. */
 export interface BotIo {
@@ -84,6 +89,24 @@ ${result}`);
   const userId = message.from.id;
   const doc = message.document;
   if (!doc) {
+    // Вход в Android-приложение или браузер: ссылка t.me/<бот>?start=login_<заявка>
+    const login = /^\/start login_([0-9a-f]+)$/.exec(message.text ?? '');
+    if (login) {
+      const name = [message.from.first_name, message.from.last_name].filter(Boolean).join(' ') || message.from.username || `id${userId}`;
+      const issued = issueCode(db, login[1], { id: userId, name, username: message.from.username });
+      if (!issued) {
+        await io.send(chat, 'Эта ссылка для входа устарела. Вернись в приложение и нажми «Войти через Telegram» ещё раз.');
+        return;
+      }
+      // Код в адресе после #: на сервер и в его журналы он не попадает
+      await io.send(chat, `Код для входа в Monzoid: ${issued.code}\n\nДействует 10 минут. Никому его не сообщай: с ним откроют твой учёт. Если ты не входишь в приложение, просто не обращай внимания.`, {
+        inline_keyboard: [
+          ...(issued.origin ? [[{ text: 'Вернуться в приложение', url: `${issued.origin}/#code=${issued.code}` }]] : []),
+          [{ text: 'Скопировать код', copy_text: { text: issued.code } }],
+        ],
+      });
+      return;
+    }
     await io.send(chat, HELP);
     return;
   }
