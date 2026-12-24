@@ -87,7 +87,7 @@ export function MoreScreen({ section, base, ledger, me, onSwitch, onChanged }: {
       {link('ledgers', 'Мои бюджеты', ledger.name)}
       {me.isOwner && link('invite', 'Пригласить в сервис')}
       {link('news', 'Что нового')}
-      <p className="app-version muted small">Monzoid {changelog[0].version}</p>
+      <p className="app-version muted small"><img src="/icon.svg" alt="" width={56} height={56} />Monzoid {changelog[0].version}</p>
     </>
   );
 }
