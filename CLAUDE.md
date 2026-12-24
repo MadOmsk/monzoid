@@ -44,9 +44,12 @@ npm workspaces: `server` (Fastify 5, TypeScript через tsx без сборк
 - `bot.ts` и `queue.ts`: бот принимает PDF-выписки в личке (опрос `getUpdates`, запускается из `index.ts`, если задан `BOT_TOKEN`; `BOT_POLLING=0` выключает). Файл сразу разбирается, в `statement_queue` идут только операции. Если у человека несколько незаблокированных баз, бот спрашивает кнопками. В приложении «Обработать» (`POST /queue/process`) превращает всю очередь человека в обычную выписку на проверку.
 - `market.ts`: курсы Нацбанка РК (все пары через тенге, по датам в `fx_history`, пустые даты в `fx_missing`) и котировки Yahoo (`quotes`, дневные закрытия в `stock_closes`), цены вкладов по месяцам в `pot_prices`. Всё читается из базы, к источнику только при отсутствии данных. `startMarketUpdates`: в 05:00 по Астане `freshenMarket` → `refreshMarket`, в конце очередь `backfillRates` (каждый день с начала учёта). Удачный день отмечается в `market_state`; после сбоя повтор при GET-запросе (`marketRetry`, не чаще 15 минут).
 - `tags.ts`: теги и статистика по ним.
+- `sessions.ts`: вход вне Telegram (Android, браузер). `POST /api/app-login` создаёт заявку, бот по `/start login_<id>` присылает код, `finish` меняет секрет приложения и код на сессию (`Authorization: Bearer`). Нужны обе половины: не делай вход по одному подтверждению в боте, иначе чужой ссылкой можно увести учёт. В таблицах только хеши, в копии бюджетов они не попадают (`backup.ts`).
 - `db.ts`: схема и миграции. Новые колонки добавляются через проверку `PRAGMA table_info` в `openDb`.
 
 **Клиент (`web/src`)**: `back.ts` управляет кнопкой «Назад» Telegram, свайпом и предупреждением о несохранённом (`useBack` с глубиной, `useUnsaved`). `format.ts` хранит символ основной валюты текущей базы в модульной переменной.
+
+**Android (`android/`)**: Kotlin, один `MainActivity` с WebView на адрес сервера, вся логика в `web`. Страница узнаёт оболочку по `window.MonzoidAndroid` (`web/src/android.ts`), «Назад» вызывает `window.monzoidBack`. Вне Telegram `telegram` в `api.ts` равен `undefined`, поэтому обращайся к нему через `?.`. Возврат из бота: `/#code=…` на сервере → `monzoid://login?code=…`. Сборка: `cd android && ./gradlew assembleRelease` (JDK 17+, Android SDK, `ANDROID_HOME`). Адрес сервера и ключ подписи в `android/monzoid.properties` (не в git, образец рядом). Новый APK выпускай с большим `versionCode` и тем же ключом, иначе он не встанет поверх старого.
 
 ## Правила, которые легко нарушить
 

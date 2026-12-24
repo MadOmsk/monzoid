@@ -208,6 +208,22 @@ CREATE TABLE IF NOT EXISTS stock_closes (
   currency TEXT NOT NULL,
   PRIMARY KEY (ticker, date)
 );
+-- Вход вне Telegram (sessions.ts): заявки на вход и сессии. Секреты, коды и токены только хешами
+CREATE TABLE IF NOT EXISTS app_logins (
+  id TEXT PRIMARY KEY,
+  secret_hash TEXT NOT NULL,
+  origin TEXT,
+  user_id INTEGER REFERENCES users(id),
+  code_hash TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL,
+  used_at INTEGER NOT NULL
+);
 -- Когда курсы и котировки последний раз обновились целиком (ключ updated, значение дата)
 CREATE TABLE IF NOT EXISTS market_state (
   key TEXT PRIMARY KEY,

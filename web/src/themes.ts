@@ -1,3 +1,4 @@
+import { paintAndroidBars } from './android';
 import { telegram } from './api';
 
 /** Цветовые схемы. Цвета в styles.css под [data-theme]. Цвета Telegram это отдельный режим, а не схема. */
@@ -88,6 +89,7 @@ export function applyTheme(theme: string, design: string, locked = false) {
   else delete root.dataset.design;
   if (theme) root.dataset.theme = theme;
   else delete root.dataset.theme;
+  paintAndroidBars();
   if (!telegram?.isVersionAtLeast?.('6.1')) return;
   if (!theme) {
     telegram.setHeaderColor?.('secondary_bg_color');

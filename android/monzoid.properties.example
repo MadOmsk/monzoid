@@ -1,0 +1,6 @@
+# Скопируй в monzoid.properties (в git не попадает)
+# Адрес, с которого открывается приложение
+serverUrl=https://monzoid.example.com
+# Ключ подписи. Он должен быть один и тот же всегда, иначе новая версия не встанет поверх старой
+keystore=/путь/к/monzoid.jks
+keystorePassword=

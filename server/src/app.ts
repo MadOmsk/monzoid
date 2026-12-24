@@ -17,6 +17,7 @@ import { listNotices } from './notifications.js';
 import { syncProceeds } from './proceeds.js';
 import { interestReminders, nextInterest, PAYOUTS, saveDeposit, type InterestTo, type Payout } from './interest.js';
 import { backfillPotPrices, backfillRates, convert, ensureRatesOn, freshenMarket, potQuotes, rateOn, saveQuote, stockPriceOn, valuePots, type MarketSource } from './market.js';
+import { countSessions, createLogin, endAllSessions, endSession, finishLogin, sessionUser } from './sessions.js';
 import type { FundSuggester } from './statements/ai.js';
 import { BANKS } from './statements/common.js';
 import { BANK_BUILDS } from './statements/version.js';
@@ -232,6 +233,12 @@ export function buildApp(options: AppOptions) {
       return get<{ id: number; name: string }>(db, 'SELECT id, name FROM users WHERE id = ?', id)!;
     }
     const header = req.headers.authorization ?? '';
+    // Сессия Android-приложения или браузера, полученная через бота
+    if (header.startsWith('Bearer ')) {
+      const session = sessionUser(db, header.slice(7));
+      if (!session) throw new DomainError('Вход устарел. Войди через Telegram ещё раз.', 401);
+      return session;
+    }
     const user = header.startsWith('tma ') ? verifyInitData(header.slice(4), botToken) : null;
     if (!user) throw new DomainError('Сессия устарела. Открой приложение из Telegram заново.', 401);
     run(
@@ -243,6 +250,31 @@ export function buildApp(options: AppOptions) {
     );
     return user;
   }
+
+  // Вход вне Telegram: заявка, код от бота, обмен на сессию (sessions.ts)
+  app.post('/api/app-login', async (req) => {
+    if (!options.botUsername) throw new DomainError('Вход через Telegram на этом сервере не настроен.', 503);
+    // Адрес для кнопки возврата в боте. Host проверяет Caddy: запрос с чужим именем до приложения не доходит
+    const host = req.headers.host ?? '';
+    const origin = req.headers['x-forwarded-proto'] === 'https' && /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? `https://${host}` : null;
+    const login = createLogin(db, origin);
+    return { ...login, link: `https://t.me/${options.botUsername}?start=login_${login.id}` };
+  });
+  app.post('/api/app-login/:id/finish', async (req) => {
+    const { secret, code } = z.object({ secret: z.string().min(1).max(100), code: z.string().regex(/^\d{6}$/, 'Код из шести цифр') }).parse(req.body);
+    return { token: finishLogin(db, (req.params as { id: string }).id, secret, code) };
+  });
+  app.get('/api/sessions', async (req) => ({ count: countSessions(db, authenticate(req).id) }));
+  app.delete('/api/sessions/current', async (req) => {
+    authenticate(req);
+    const header = req.headers.authorization ?? '';
+    if (header.startsWith('Bearer ')) endSession(db, header.slice(7));
+    return { ok: true };
+  });
+  app.delete('/api/sessions', async (req) => {
+    endAllSessions(db, authenticate(req).id);
+    return { ok: true };
+  });
 
   const L = '/api/ledgers/:ledgerId';
 

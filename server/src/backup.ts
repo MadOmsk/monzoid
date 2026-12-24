@@ -61,7 +61,7 @@ export function ledgerCopy(db: Db, ledgerId: number): Buffer {
       if (tables.includes('users')) {
         copy.exec(`DELETE FROM users WHERE id NOT IN (SELECT user_id FROM members UNION SELECT former_user_id FROM members WHERE former_user_id IS NOT NULL)`);
       }
-      for (const t of ['service_invites', 'app_settings']) if (tables.includes(t)) copy.exec(`DELETE FROM "${t}"`);
+      for (const t of ['service_invites', 'app_settings', 'app_logins', 'sessions']) if (tables.includes(t)) copy.exec(`DELETE FROM "${t}"`);
       copy.exec('COMMIT');
       copy.exec('VACUUM');
     } finally {

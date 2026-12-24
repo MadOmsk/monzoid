@@ -699,3 +699,10 @@ tr.open-month th, tr.open-month td { opacity: .55; }
 .account-current:disabled { opacity: .55; }
 :root[data-design='unlocked'] .account-current.plain { border-radius: 18px; padding: 12px 16px; }
 .account-current > .account-text:first-child .account-name { font-weight: 400; }
+
+/* Вход вне Telegram */
+.login { min-height: 100vh; justify-content: center; }
+.login > img { align-self: center; }
+.login > h1, .login > p { text-align: center; }
+.login > a.btn { text-align: center; text-decoration: none; }
+.login-code { font-size: 28px; font-weight: 700; letter-spacing: .2em; }
