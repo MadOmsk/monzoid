@@ -49,7 +49,7 @@ npm workspaces: `server` (Fastify 5, TypeScript через tsx без сборк
 
 **Клиент (`web/src`)**: `back.ts` управляет кнопкой «Назад» Telegram, свайпом и предупреждением о несохранённом (`useBack` с глубиной, `useUnsaved`). `format.ts` хранит символ основной валюты текущей базы в модульной переменной.
 
-**Android (`android/`)**: Kotlin, один `MainActivity` с WebView на адрес сервера, вся логика в `web`. Страница узнаёт оболочку по `window.MonzoidAndroid` (`web/src/android.ts`), «Назад» вызывает `window.monzoidBack`. Вне Telegram `telegram` в `api.ts` равен `undefined`, поэтому обращайся к нему через `?.`. Возврат из бота: `/#code=…` на сервере → `monzoid://login?code=…`. Сборка: `cd android && ./gradlew assembleRelease` (JDK 17+, Android SDK, `ANDROID_HOME`). Адрес сервера и ключ подписи в `android/monzoid.properties` (не в git, образец рядом). Новый APK выпускай с большим `versionCode` и тем же ключом, иначе он не встанет поверх старого.
+**Android (`android/`)**: Kotlin, один `MainActivity` с WebView на адрес сервера, вся логика в `web`. Страница узнаёт оболочку по `window.MonzoidAndroid` (`web/src/android.ts`), «Назад» вызывает `window.monzoidBack`, обновление свайпом вниз в `refresh.tsx`. Вне Telegram `telegram` в `api.ts` равен `undefined`, поэтому обращайся к нему через `?.`. Возврат из бота: `/#code=…` на сервере → `monzoid://login?code=…`. Сборка: `cd android && ./gradlew assembleRelease` (JDK 17+, Android SDK, `ANDROID_HOME`). Адрес сервера и ключ подписи в `android/monzoid.properties` (не в git, образец рядом). Новый APK выпускай с большим `versionCode` и тем же ключом, иначе он не встанет поверх старого.
 
 ## Правила, которые легко нарушить
 

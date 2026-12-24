@@ -57,6 +57,8 @@ export function useUnsaved(dirty: boolean) {
   }, [dirty]);
 }
 
+export const hasUnsaved = () => unsaved > 0;
+
 export async function confirmLeave(): Promise<boolean> {
   if (!unsaved) return true;
   // Повторный свайп не должен открывать второй вопрос поверх первого
