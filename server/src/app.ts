@@ -23,6 +23,7 @@ import { BANKS } from './statements/common.js';
 import { BANK_BUILDS } from './statements/version.js';
 import { noteEntries, noteSettlement, scheduleNext, seriesFields, skipReminder } from './notify.js';
 import { checkRefund, checkRefunded } from './refunds.js';
+import { markPaid, paidCandidates } from './paid.js';
 import { archiveFund, archivePreview, lastArchive, restoreFund } from './archive.js';
 import { deleteTag, incomeCategories, incomeCategoryOptions, incomeSourceByEntry, listTags, normalizeTag, normalizeTags, renameTag, setAdjustmentTags, setEntryTags, suggestTags, tagStats } from './tags.js';
 
@@ -127,6 +128,9 @@ const ReminderBody = z.object({
   potId: z.number().int().nullable().default(null),
   units: z.number().finite().positive('Сумма должна быть больше нуля').nullable().default(null),
 });
+
+/** Платёж оплачен ранее внесённой операцией; amountConfirmed: человек согласился, что сумма другая */
+const PaidBody = z.object({ entryId: z.number().int(), amountConfirmed: z.boolean().default(false) });
 
 const AdjustmentBody = z.object({
   date: Day,
@@ -1271,6 +1275,22 @@ export function buildApp(options: AppOptions) {
     const id = Number((req.params as any).id);
     if (!get(db, `SELECT 1 x FROM reminders WHERE id = ? AND ledger_id = ? AND user_id = ? AND status <> 'done' AND inactive_at IS NULL`, id, ledgerId, userId)) throw new DomainError('Платёж не найден', 404);
     skipReminder(db, id);
+    return { ok: true };
+  });
+
+  // «Оплачено ранее»: операции, которыми мог быть оплачен платёж, самые подходящие первыми
+  app.get(`${L}/reminders/:id/candidates`, async (req) => {
+    const ctx = access(req);
+    const q = (req.query as any)?.q;
+    const search = typeof q === 'string' ? q.trim().toLowerCase().slice(0, 100) : '';
+    const rows = paidCandidates(db, ctx, Number((req.params as any).id));
+    return (search ? rows.filter((e) => matchesSearch({ ...e, paidByName: null, earnedByName: null }, search)) : rows).slice(0, 50);
+  });
+
+  app.post(`${L}/reminders/:id/paid`, async (req) => {
+    const ctx = access(req);
+    const body = PaidBody.parse(req.body);
+    markPaid(db, ctx, Number((req.params as any).id), body.entryId, body.amountConfirmed);
     return { ok: true };
   });
 

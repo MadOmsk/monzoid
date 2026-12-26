@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { api, confirmAction, useLoad, type Fund, type Pot } from './api';
+import { useEffect, useState } from 'react';
+import { api, confirmAction, useLoad, type Fund, type PaidCandidate, type Pot } from './api';
 import { useUnsaved } from './back';
 import { amount as units, numberInput, dayMonth, fundLabel, money, parseMoney, parseUnits, symbol, toInput } from './format';
-import { Banner, Button, DateInput, Field, FundTiles, Header, Segmented } from './ui';
+import { Banner, Button, DateInput, Field, FundTiles, Header, Segmented, Spinner } from './ui';
 import { AccountPicker, potAccount, Select } from './account';
 
 export interface Reminder {
@@ -75,7 +75,7 @@ function untilText(date: string): string {
  * Вверху «Операций» (onOpenAll задан) только сработавшие и ссылка на подвкладку «Платежи»;
  * на «Платежах» всё сразу. Новый платёж: кнопка ⏰ рядом с плюсом.
  */
-export function RemindersBlock({ base, onEdit, onConfirm, onOpenAll, onNew }: { base: string; onEdit: (r: Reminder) => void; onConfirm: (r: Reminder) => void; onOpenAll?: () => void; onNew?: () => void }) {
+export function RemindersBlock({ base, onEdit, onConfirm, onPaid, onOpenAll, onNew }: { base: string; onEdit: (r: Reminder) => void; onConfirm: (r: Reminder) => void; onPaid: (r: Reminder) => void; onOpenAll?: () => void; onNew?: () => void }) {
   const { data, reload } = useLoad<Reminder[]>(`${base}/reminders`);
   const [error, setError] = useState<string | null>(null);
   const due = data?.filter(isDue) ?? [];
@@ -107,6 +107,7 @@ export function RemindersBlock({ base, onEdit, onConfirm, onOpenAll, onNew }: { 
           <div className="muted small">{[`Не подтверждено · ${dueText(r).toLowerCase()}`, r.repeat && scheduleText(r), r.fundName && fundLabel(r.fundName), r.potName && `из «${r.potName}»`].filter(Boolean).join(' · ')}</div>
           <div className="btn-row reminder-actions">
             <Button small primary onClick={() => onConfirm(r)}>Подтвердить</Button>
+            <Button small onClick={() => onPaid(r)}>Оплачено ранее</Button>
             <Button small onClick={() => onEdit(r)}>Перенести</Button>
             {r.repeat && <Button small onClick={() => skip(r)}>Пропустить раз</Button>}
             <Button small danger onClick={() => remove(r)}>{r.repeat ? 'Удалить совсем' : 'Удалить'}</Button>
@@ -151,6 +152,74 @@ export function RemindersBlock({ base, onEdit, onConfirm, onOpenAll, onNew }: { 
   );
 }
 
+/** «Оплачено ранее»: платёж закрывается уже внесённой операцией. Самые подходящие операции первыми. */
+export function PaidEarlierScreen({ base, reminder, onClose }: { base: string; reminder: Reminder; onClose: () => void }) {
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState<PaidCandidate | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const url = `${base}/reminders/${reminder.id}`;
+  const { data, error: loadError } = useLoad<PaidCandidate[]>(`${url}/candidates${search ? `?q=${encodeURIComponent(search)}` : ''}`);
+  // Выбранная операция остаётся на виду, даже если поиск её уже не находит
+  const list = data && picked && !data.some((e) => e.id === picked.id) ? [picked, ...data] : data;
+
+  async function save() {
+    if (!picked) return;
+    if (!picked.amountMatch) {
+      const planned = `${sumText(reminder)}${reminder.units && picked.expected ? ` (примерно ${money(picked.expected)})` : ''}`;
+      if (!(await confirmAction(`Суммы не совпадают: платёж ${planned}, операция ${money(picked.amount)}. Всё равно отметить оплаченным?`))) return;
+    }
+    try {
+      await api.post(`${url}/paid`, { entryId: picked.id, amountConfirmed: !picked.amountMatch });
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="screen">
+      <Header title="Оплачено ранее" onBack={onClose} />
+      <p>
+        <b>{reminder.comment}</b>{sumText(reminder) && ` · ${sumText(reminder)}`}
+        <br />
+        <span className="muted small">{dueText(reminder)}. Выбери операцию, которой это оплачено.{reminder.repeat && ` Следующий платёж останется по расписанию: ${scheduleText(reminder)}.`}</span>
+      </p>
+      <input type="search" className="entry-search" aria-label="Найти операцию" placeholder="Поиск: магазин, комментарий, тег, сумма" value={query} onChange={(e) => setQuery(e.target.value)} />
+      {(error ?? loadError) && <Banner kind="error">{error ?? loadError}</Banner>}
+      {!data && !loadError && <Spinner />}
+      {list?.length === 0 && <p className="muted">{search ? 'Ничего не нашлось.' : 'Подходящих операций нет.'}</p>}
+      <ul className="entry-list paid-list">
+        {list?.map((e) => {
+          const on = picked?.id === e.id;
+          return (
+            <li key={e.id} className={on ? 'checked' : ''}>
+              <button type="button" aria-pressed={on} onClick={() => setPicked(on ? null : e)}>
+                <div className="entry-main">
+                  <span className="entry-title">{e.fundName ? fundLabel(e.fundName) : 'Без фонда'}</span>
+                  <b>{money(e.amount)}</b>
+                </div>
+                <div className="entry-main small">
+                  <span className="entry-note">{e.comment || e.description}</span>
+                  <span className="muted entry-date">{dayMonth(e.date, true)}</span>
+                </div>
+                {!e.amountMatch && <div className="muted small">сумма отличается от платежа</div>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="paid-bar">
+        <Button primary disabled={!picked} onClick={save}>{picked ? 'Отметить оплаченным' : 'Выбери операцию'}</Button>
+      </div>
+    </div>
+  );
+}
+
 type Period = 'once' | 'week' | 'month';
 const WEEKDAYS: [number, string][] = [[1, 'Понедельник'], [2, 'Вторник'], [3, 'Среда'], [4, 'Четверг'], [5, 'Пятница'], [6, 'Суббота'], [0, 'Воскресенье']];
 /** «Напомнить за»: минуты до оплаты */
@@ -176,7 +245,7 @@ function nextDue(period: Period, weekday: number, monthDay: number, time: string
 }
 
 /** Новый платёж или перенос существующего: сначала периодичность, потом день и время, напоминание «за …». */
-export function ReminderForm({ base, reminder, onClose, onPay }: { base: string; reminder?: Reminder; onClose: () => void; onPay?: (r: Reminder) => void }) {
+export function ReminderForm({ base, reminder, onClose, onPay, onPaid }: { base: string; reminder?: Reminder; onClose: () => void; onPay?: (r: Reminder) => void; onPaid?: (r: Reminder) => void }) {
   const { data: funds } = useLoad<Fund[]>(`${base}/funds`);
   // Платёж можно запланировать в валюте вклада: при подтверждении валюта продаётся по курсу на дату
   const currencyPots = (useLoad<Pot[]>(`${base}/pots`).data ?? []).filter((p) => p.kind === 'currency' && (p.units > 0 || p.id === reminder?.potId));
@@ -259,6 +328,8 @@ export function ReminderForm({ base, reminder, onClose, onPay }: { base: string;
               ? `Запишется операция сегодняшним днём, а следующий платёж останется по расписанию: ${scheduleText(reminder)}.`
               : 'Запишется операция сегодняшним днём, напоминания больше не будет.'}
           </div>
+          {onPaid && <Button onClick={() => onPaid(reminder)}>Оплачено ранее</Button>}
+          {onPaid && <div className="muted small">Если операция уже внесена, выбери её: новая не появится.</div>}
         </div>
       )}
       {reminder?.repeat && (

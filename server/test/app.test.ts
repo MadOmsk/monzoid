@@ -459,6 +459,64 @@ describe('участники', () => {
     expect(takeNotices(ctx.db, later)).toEqual([]);
   });
 
+  it('оплачено ранее: платёж закрывается внесённой операцией, подходящие первыми, другая сумма требует согласия', async () => {
+    const ctx = setup();
+    const { base, fund } = await withMember(ctx);
+    const list = async () => (await ctx.call(1, 'GET', `${base}/reminders`)).body;
+    const spend = async (date: string, amount: number, fundName: string, comment: string) =>
+      (await ctx.call(1, 'POST', `${base}/entries`, { date, kind: 'expense', amount: k(amount), fundId: fund(fundName), comment })).body.id as number;
+    const old = await spend('2026-10-20', 48_000, 'Садик', 'Садик');
+    const other = await spend('2026-11-24', 5_000, 'Еда', 'Магазин');
+    const near = await spend('2026-11-15', 47_000, 'Садик', 'оплата садика');
+    const exact = await spend('2026-11-12', 48_000, 'Садик', 'Садик');
+    await ctx.call(1, 'POST', `${base}/entries`, { date: '2026-11-20', kind: 'income', amount: k(48_000), comment: 'Садик' });
+    const id = (await ctx.call(1, 'POST', `${base}/reminders`, { comment: 'Садик', amount: k(48_000), fundId: fund('Садик'), dueDate: '2026-11-25', remindAt: Date.parse('2026-11-24T04:00:00Z'), repeat: 'month' })).body.id;
+
+    const candidates = async (rid: number, q = '') => (await ctx.call(1, 'GET', `${base}/reminders/${rid}/candidates${q}`)).body as { id: number; amountMatch: boolean }[];
+    expect((await candidates(id)).map((e) => [e.id, e.amountMatch])).toEqual([[exact, true], [near, false], [old, true], [other, false]]);
+    expect((await candidates(id, '?q=5000')).map((e) => e.id)).toEqual([other]);
+    // Чужой платёж не виден
+    expect((await ctx.call(2, 'GET', `${base}/reminders/${id}/candidates`)).status).toBe(404);
+    expect((await ctx.call(2, 'POST', `${base}/reminders/${id}/paid`, { entryId: exact })).status).toBe(404);
+
+    // Совпавшая сумма отмечается сразу: новой операции нет, следующий раз по расписанию
+    const before = (await ctx.call(1, 'GET', `${base}/entries?ym=2026-11`)).body.length;
+    expect((await ctx.call(1, 'POST', `${base}/reminders/${id}/paid`, { entryId: exact })).status).toBe(200);
+    expect((await ctx.call(1, 'GET', `${base}/entries?ym=2026-11`)).body).toHaveLength(before);
+    const [next] = await list();
+    expect(await list()).toHaveLength(1);
+    expect(next).toMatchObject({ dueDate: '2026-12-25', amount: k(48_000), repeat: 'month' });
+    expect((await ctx.call(1, 'POST', `${base}/reminders/${id}/paid`, { entryId: near, amountConfirmed: true })).status).toBe(404);
+
+    // Одна операция закрывает один платёж; другая сумма только с согласия
+    expect((await candidates(next.id)).map((e) => e.id)).not.toContain(exact);
+    expect((await ctx.call(1, 'POST', `${base}/reminders/${next.id}/paid`, { entryId: exact })).status).toBe(404);
+    expect((await ctx.call(1, 'POST', `${base}/reminders/${next.id}/paid`, { entryId: near })).status).toBe(409);
+    expect((await list())[0].id).toBe(next.id);
+    expect((await ctx.call(1, 'POST', `${base}/reminders/${next.id}/paid`, { entryId: near, amountConfirmed: true })).status).toBe(200);
+    expect((await list())[0].dueDate).toBe('2027-01-25');
+
+    // Разовый платёж без суммы: сравнивать не с чем, вопроса нет, напоминаний больше нет
+    const once = (await ctx.call(1, 'POST', `${base}/reminders`, { comment: 'Магазин', dueDate: '2026-11-26', remindAt: Date.parse('2026-11-26T04:00:00Z') })).body.id;
+    expect((await candidates(once))[0]).toMatchObject({ id: other, amountMatch: true });
+    expect((await ctx.call(1, 'POST', `${base}/reminders/${once}/paid`, { entryId: other })).status).toBe(200);
+    expect(await list()).toHaveLength(1);
+  });
+
+  it('оплачено ранее: платёж в валюте совпадает с расходом, проданным из его вклада', async () => {
+    const ctx = setup();
+    const { base, fund } = await withMember(ctx);
+    const rub = (await ctx.call(1, 'POST', `${base}/pots`, { name: 'Рубли', currency: 'RUB', openingBalance: k(300_000), openingUnits: 50_000 })).body.id;
+    const id = (await ctx.call(1, 'POST', `${base}/reminders`, { comment: 'Учёба', dueDate: '2026-11-25', remindAt: Date.parse('2026-11-24T04:00:00Z'), potId: rub, units: 20_000 })).body.id;
+    const body = { date: '2026-11-10', kind: 'expense', amount: k(120_000), fundId: fund('Учёба'), comment: 'Учёба' };
+    const plain = (await ctx.call(1, 'POST', `${base}/entries`, { ...body, date: '2026-11-11', amount: k(110_000) })).body.id;
+    const sold = (await ctx.call(1, 'POST', `${base}/entries`, { ...body, sellFrom: { potId: rub, units: 20_000 } })).body.id;
+    const rows = (await ctx.call(1, 'GET', `${base}/reminders/${id}/candidates`)).body;
+    expect(rows.map((e: { id: number; amountMatch: boolean }) => [e.id, e.amountMatch])).toEqual([[sold, true], [plain, false]]);
+    expect((await ctx.call(1, 'POST', `${base}/reminders/${id}/paid`, { entryId: sold })).status).toBe(200);
+    expect((await ctx.call(1, 'GET', `${base}/reminders`)).body).toEqual([]);
+  });
+
   it('досрочная оплата: платёж, напоминание о котором ещё не пришло, подтверждается раньше; следующий раз по расписанию', async () => {
     const ctx = setup();
     const { base, fund } = await withMember(ctx);

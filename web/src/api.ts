@@ -342,6 +342,21 @@ export interface Refundable {
   description: string;
   comment: string;
 }
+
+/** Операция, которой мог быть оплачен запланированный платёж */
+export interface PaidCandidate {
+  id: number;
+  date: string;
+  amount: number;
+  fundId: number | null;
+  fundName: string | null;
+  description: string;
+  comment: string;
+  tags: string[];
+  /** Сумма платежа в основной валюте; у платежа в валюте примерная, по курсу на дату операции */
+  expected: number | null;
+  amountMatch: boolean;
+}
 export interface IncomeRow {
   ym: string;
   userId: number | null;
