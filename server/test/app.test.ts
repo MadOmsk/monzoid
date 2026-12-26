@@ -70,6 +70,22 @@ describe('настройки фонда', () => {
   });
 });
 
+describe('темп трат и архив', () => {
+  it('после возврата из архива слежение за темпом такое же, как было', async () => {
+    const { call } = setup();
+    const { base, fund } = await ledger(call);
+    const [on, off] = [fund('Подарки'), fund('Еда')];
+    await call(1, 'PATCH', `${base}/funds/${off}`, { paceAlert: false });
+    for (const id of [on, off]) {
+      expect((await call(1, 'POST', `${base}/funds/${id}/archive`, { mode: 'keep', targetFundId: null, balanceToFundId: null, assignments: [] })).status).toBe(200);
+      expect((await call(1, 'POST', `${base}/funds/${id}/restore`, {})).status).toBe(200);
+    }
+    const list = (await call(1, 'GET', `${base}/funds`)).body as any[];
+    expect(list.find((f) => f.id === on)).toMatchObject({ archived: 0, paceAlert: 1 });
+    expect(list.find((f) => f.id === off)).toMatchObject({ archived: 0, paceAlert: 0 });
+  });
+});
+
 describe('начальный остаток вклада', () => {
   it('меняется в карточке вклада; закрытый первый месяц требует согласия на пересчёт', async () => {
     const { call } = setup();

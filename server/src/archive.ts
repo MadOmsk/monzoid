@@ -179,7 +179,8 @@ export function archiveFund(db: Db, ledgerId: number, userId: number, fundId: nu
     );
   }
 
-  run(db, 'UPDATE funds SET archived = 1, pace_alert = 0 WHERE id = ?', fundId);
+  // pace_alert не трогаем: архивные фонды в предупреждения и так не попадают, а возврат должен вернуть всё как было
+  run(db, 'UPDATE funds SET archived = 1 WHERE id = ?', fundId);
   const archiveId = Number(
     run(
       db,
