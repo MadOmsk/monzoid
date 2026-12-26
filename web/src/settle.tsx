@@ -1,10 +1,42 @@
 import { useState } from 'react';
 import { api, confirmAction, useLoad, type Summary } from './api';
-import { numberInput, dayMonth, memberLabel, money, parseMoney, toInput, today } from './format';
+import { numberInput, dayMonth, fundLabel, memberLabel, money, parseMoney, toInput, today } from './format';
 import { Banner, Button, DateInput, Field, Header } from './ui';
 import { Select } from './account';
 
 type Settlement = { id: number; userId: number; name: string; date: string; amount: number; comment: string };
+type Unsettled = {
+  since: string | null;
+  entries: { id: number; date: string; amount: number; fundName: string; note: string; autoCredit: number }[];
+  spent: number;
+  paid: number;
+  earlier: number;
+};
+
+/** Расходы участника после последнего расчёта; внизу сходятся с долгом, если есть выплаты или остаток с прошлого раза. */
+function UnsettledList({ base, userId }: { base: string; userId: number }) {
+  const { data, error } = useLoad<Unsettled>(`${base}/members/${userId}/unsettled`);
+  if (error) return <Banner kind="error">{error}</Banner>;
+  if (!data) return <p className="muted">Загрузка…</p>;
+  const after = data.since ? `после ${dayMonth(data.since)}` : 'за всё время';
+  return (
+    <ul className="simple-list settle-details">
+      {!data.entries.length && <li className="muted">Расходов {after} нет</li>}
+      {data.entries.map((e) => (
+        <li key={e.id}>
+          <span className="settle-note">
+            {e.note || (e.autoCredit ? 'Начисление' : fundLabel(e.fundName))}
+            <small className="muted">{dayMonth(e.date)}{(e.note || !!e.autoCredit) && <> · {fundLabel(e.fundName)}</>}</small>
+          </span>
+          <span className="settle-sum">{money(e.amount)}</span>
+        </li>
+      ))}
+      {data.entries.length > 0 && <li><b>Расходы {after}</b><b className="settle-sum">{money(data.spent)}</b></li>}
+      {data.paid > 0 && <li><span>Выплачено {after}</span><span className="settle-sum">{money(-data.paid)}</span></li>}
+      {data.earlier !== 0 && <li><span>{data.earlier > 0 ? 'Осталось с прошлого расчёта' : 'Переплата с прошлого расчёта'}</span><span className="settle-sum">{money(data.earlier)}</span></li>}
+    </ul>
+  );
+}
 
 /** Расчёты с участниками: долг, дата последнего расчёта и выплата. Открывается кнопкой рядом с плюсом. */
 export function SettleScreen({ base, ym, isAdmin, onClose }: { base: string; ym: string; isAdmin: boolean; onClose: () => void }) {
@@ -18,6 +50,7 @@ export function SettleScreen({ base, ym, isAdmin, onClose }: { base: string; ym:
   const [date, setDate] = useState(today());
   const [comment, setComment] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
   const debt = debts.find((d) => d.userId === chosen);
   // Пока сумму не трогали, подставляется весь долг
   const shownAmount = amount ?? (debt && debt.owed > 0 ? toInput(debt.owed) : '');
@@ -52,13 +85,20 @@ export function SettleScreen({ base, ym, isAdmin, onClose }: { base: string; ym:
       <ul className="simple-list">
         {debts.filter((d) => d.owed !== 0 || d.credited).map((d) => (
           <li key={d.userId} className="settle-row">
-            <span>
-              {memberLabel(d.name)}
-              <small className="muted">{d.settledUntil ? `расчёт по ${dayMonth(d.settledUntil)}` : 'дата расчёта не отмечена'}</small>
-            </span>
-            {d.owed > 0 && <span>бюджет должен <b>{money(d.owed)}</b></span>}
-            {d.owed < 0 && <span>переплата <b>{money(-d.owed)}</b></span>}
-            {d.owed === 0 && <span className="muted">расчёт закрыт</span>}
+            <button type="button" className="settle-toggle" aria-expanded={open === d.userId} onClick={() => setOpen(open === d.userId ? null : d.userId)}>
+              <span>
+                {memberLabel(d.name)}
+                <small className="muted">{d.settledUntil ? `расчёт по ${dayMonth(d.settledUntil)}` : 'дата расчёта не отмечена'}</small>
+              </span>
+              <span className="settle-debt">
+                {d.owed > 0 && <span>бюджет должен <b>{money(d.owed)}</b></span>}
+                {d.owed < 0 && <span>переплата <b>{money(-d.owed)}</b></span>}
+                {d.owed === 0 && <span className="muted">расчёт закрыт</span>}
+                <span className="settle-chevron" aria-hidden>›</span>
+              </span>
+            </button>
+            {/* После выплаты или отметки даты список загружается заново */}
+            {open === d.userId && <UnsettledList key={`${d.settledUntil}:${d.owed}`} base={base} userId={d.userId} />}
           </li>
         ))}
       </ul>

@@ -236,6 +236,14 @@ input.check { width: 20px; height: 20px; padding: 0; margin: 0; accent-color: va
 .fab.fab-settle { right: calc(max(16px, calc(50vw - 304px)) + 66px); }
 .fab.fab-third { right: calc(max(16px, calc(50vw - 304px)) + 132px); font-size: 24px; }
 .settle-row small { display: block; }
+.simple-list li.settle-row { display: block; }
+.settle-toggle { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.settle-debt { display: flex; align-items: center; gap: 8px; text-align: right; }
+.settle-chevron { flex: none; color: var(--muted); font-size: 22px; line-height: 1; transform: rotate(90deg); transition: transform 0.15s; }
+.settle-toggle[aria-expanded='true'] .settle-chevron { transform: rotate(-90deg); }
+.settle-details { margin: 8px 0 0; padding-left: 12px; font-size: 15px; }
+.settle-note { min-width: 0; overflow-wrap: anywhere; }
+.settle-sum { flex: none; white-space: nowrap; }
 .compact-table { font-size: 13px; }
 .compact-table th, .compact-table td { padding: 7px 3px; }
 .compact-table th:first-child { padding-left: 8px; }
