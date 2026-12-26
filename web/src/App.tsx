@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SettleScreen } from './settle';
-import { ReminderForm, RemindersBlock, type Reminder } from './reminders';
+import { PaidEarlierScreen, ReminderForm, RemindersBlock, type Reminder } from './reminders';
 import { api, startParam, telegram, useLoad, type Ledger, type Me } from './api';
 import { BASE_CURRENCIES, setBaseCurrency, setEmojis } from './format';
 import { confirmLeave, startBackNavigation, useBack, useTabSwipe } from './back';
@@ -16,7 +16,7 @@ import { activeTheme, applyTheme, onSystemThemeChange } from './themes';
 import { Select } from './account';
 
 type Tab = 'month' | 'funds' | 'entries' | 'reminders' | 'history' | 'pots' | 'base' | 'more';
-type Overlay = { type: 'add'; reminder?: Reminder } | { type: 'reminder'; reminder?: Reminder } | { type: 'edit'; entry: any } | { type: 'import'; batchId?: number } | { type: 'plan' } | { type: 'settle' } | { type: 'notices' } | null;
+type Overlay = { type: 'add'; reminder?: Reminder } | { type: 'reminder'; reminder?: Reminder } | { type: 'paid'; reminder: Reminder } | { type: 'edit'; entry: any } | { type: 'import'; batchId?: number } | { type: 'plan' } | { type: 'settle' } | { type: 'notices' } | null;
 
 const LEDGER_KEY = 'monzoid.ledger';
 type MonthSub = 'month' | 'funds' | 'entries' | 'reminders';
@@ -229,7 +229,10 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
     return <EntryForm base={base} ym={ym} userId={me.user.id} isAdmin={isAdmin} entry={overlay.type === 'edit' ? overlay.entry : undefined} fundId={fundFilter} income={tab === 'entries' && entryKind === 'income'} reminder={overlay.type === 'add' ? overlay.reminder : undefined} onClose={closeOverlay} />;
   }
   if (overlay?.type === 'reminder') {
-    return <ReminderForm base={base} reminder={overlay.reminder} onClose={closeOverlay} onPay={(reminder) => setOverlay({ type: 'add', reminder })} />;
+    return <ReminderForm base={base} reminder={overlay.reminder} onClose={closeOverlay} onPay={(reminder) => setOverlay({ type: 'add', reminder })} onPaid={(reminder) => setOverlay({ type: 'paid', reminder })} />;
+  }
+  if (overlay?.type === 'paid') {
+    return <PaidEarlierScreen base={base} reminder={overlay.reminder} onClose={closeOverlay} />;
   }
   if (overlay?.type === 'import') {
     return <ImportScreen base={base} isAdmin={isAdmin} batchId={overlay.batchId} onClose={closeOverlay} onChanged={onChanged} />;
@@ -279,10 +282,10 @@ function LedgerApp({ ledger, me, inviteError, onSwitch, onChanged }: { ledger: L
           />
         )}
         {tab === 'entries' && (
-          <EntriesScreen key={version} base={base} ym={ym} onYm={setYm} period={entryPeriod} onPeriod={setEntryPeriod} kind={entryKind} onKind={setEntryKind} startYm={ledger.startYm} currentYm={me.currentYm} userId={me.user.id} isAdmin={isAdmin} locked={ledger.locked} fundId={fundFilter} onFund={setFundFilter} onSelecting={setSelecting} onEdit={(entry) => setOverlay({ type: 'edit', entry })} onReminder={(reminder) => setOverlay({ type: 'reminder', reminder })} onConfirm={(reminder) => setOverlay({ type: 'add', reminder })} onReminders={() => setTab('reminders')} />
+          <EntriesScreen key={version} base={base} ym={ym} onYm={setYm} period={entryPeriod} onPeriod={setEntryPeriod} kind={entryKind} onKind={setEntryKind} startYm={ledger.startYm} currentYm={me.currentYm} userId={me.user.id} isAdmin={isAdmin} locked={ledger.locked} fundId={fundFilter} onFund={setFundFilter} onSelecting={setSelecting} onEdit={(entry) => setOverlay({ type: 'edit', entry })} onReminder={(reminder) => setOverlay({ type: 'reminder', reminder })} onConfirm={(reminder) => setOverlay({ type: 'add', reminder })} onPaid={(reminder) => setOverlay({ type: 'paid', reminder })} onReminders={() => setTab('reminders')} />
         )}
         {tab === 'reminders' && (
-          <RemindersBlock key={version} base={base} onEdit={(reminder) => setOverlay({ type: 'reminder', reminder })} onConfirm={(reminder) => setOverlay({ type: 'add', reminder })} onNew={ledger.locked ? undefined : () => setOverlay({ type: 'reminder' })} />
+          <RemindersBlock key={version} base={base} onEdit={(reminder) => setOverlay({ type: 'reminder', reminder })} onConfirm={(reminder) => setOverlay({ type: 'add', reminder })} onPaid={(reminder) => setOverlay({ type: 'paid', reminder })} onNew={ledger.locked ? undefined : () => setOverlay({ type: 'reminder' })} />
         )}
         {tab === 'history' && <HistoryScreen key={version} base={base} startYm={ledger.startYm} currentYm={me.currentYm} isAdmin={isAdmin} currency={ledger.currency} />}
         {tab === 'pots' && <PotsScreen key={`pots${version}`} base={base} isAdmin={isAdmin} userId={me.user.id} currency={ledger.currency} currentYm={me.currentYm} openPot={potToOpen} onOpened={() => setPotToOpen(null)} />}
