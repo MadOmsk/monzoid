@@ -674,10 +674,10 @@ export function buildApp(options: AppOptions) {
 
   app.post(`${L}/funds`, async (req) => {
     const { ledgerId } = access(req, true);
-    const body = z.object({ name: Name, openingBalance: Money.default(0) }).parse(req.body);
+    const body = z.object({ name: Name, openingBalance: Money.default(0), emoji: Emoji.optional(), paceAlert: z.boolean().default(true) }).parse(req.body);
     if (get(db, 'SELECT 1 x FROM funds WHERE ledger_id = ? AND name = ?', ledgerId, body.name)) throw new DomainError('Такой фонд уже есть.');
     const sort = get<{ s: number }>(db, 'SELECT COALESCE(MAX(sort), 0) + 1 s FROM funds WHERE ledger_id = ?', ledgerId)!.s;
-    const id = run(db, 'INSERT INTO funds (ledger_id, name, opening_balance, sort, emoji) VALUES (?, ?, ?, ?, ?)', ledgerId, body.name, body.openingBalance, sort, defaultFundEmoji(body.name)).lastInsertRowid;
+    const id = run(db, 'INSERT INTO funds (ledger_id, name, opening_balance, sort, emoji, pace_alert) VALUES (?, ?, ?, ?, ?, ?)', ledgerId, body.name, body.openingBalance, sort, body.emoji ?? defaultFundEmoji(body.name), body.paceAlert ? 1 : 0).lastInsertRowid;
     return { id: Number(id) };
   });
 
@@ -686,6 +686,7 @@ export function buildApp(options: AppOptions) {
     const fundId = Number((req.params as any).fundId);
     const body = z.object({ name: Name.optional(), emoji: Emoji.optional(), openingBalance: Money.optional(), archived: z.boolean().optional(), paceAlert: z.boolean().optional(), creditUserId: z.number().int().nullable().optional(), ownerUserId: z.number().int().nullable().optional() }).parse(req.body);
     if (!get(db, 'SELECT 1 x FROM funds WHERE id = ? AND ledger_id = ?', fundId, ledgerId)) throw new DomainError('Фонд не найден', 404);
+    if (body.name !== undefined && get(db, 'SELECT 1 x FROM funds WHERE ledger_id = ? AND name = ? AND id <> ?', ledgerId, body.name, fundId)) throw new DomainError('Такой фонд уже есть.');
     if (body.name !== undefined) run(db, 'UPDATE funds SET name = ? WHERE id = ?', body.name, fundId);
     if (body.emoji !== undefined) run(db, 'UPDATE funds SET emoji = ? WHERE id = ?', body.emoji, fundId);
     if (body.openingBalance !== undefined) run(db, 'UPDATE funds SET opening_balance = ? WHERE id = ?', body.openingBalance, fundId);

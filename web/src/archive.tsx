@@ -29,7 +29,7 @@ export function archiveNote(f: Fund): string {
 
 /**
  * Архивация фонда: что у него есть и куда деть операции и остаток. Пустой фонд архивируется сразу.
- * Всё, что сделано, отменяется кнопкой «Вернуть» в списке фондов.
+ * Всё, что сделано, отменяется кнопкой «Вернуть из архива» в настройках фонда.
  */
 export function ArchiveFund({ base, fund, funds, onDone, onBack }: { base: string; fund: Fund; funds: Fund[]; onDone: () => Promise<void>; onBack: () => void }) {
   const { data, error: loadError } = useLoad<Preview>(`${base}/funds/${fund.id}/archive`);
@@ -135,7 +135,7 @@ export function ArchiveFund({ base, fund, funds, onDone, onBack }: { base: strin
       )}
       <Button primary onClick={archive}>В архив</Button>
       <Button onClick={onBack}>Отмена</Button>
-      <p className="muted small">Отменить можно кнопкой ↺ у фонда в списке: всё вернётся как было, кроме того, что потом поменяли руками.</p>
+      <p className="muted small">Отменить можно из списка «Архив» внизу страницы «Фонды»: всё вернётся как было, кроме того, что потом поменяли руками.</p>
     </>
   );
 }

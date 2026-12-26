@@ -54,6 +54,22 @@ describe('кеш', () => {
   });
 });
 
+describe('настройки фонда', () => {
+  it('новый фонд сразу с эмодзи, остатком и темпом; занятое название отклоняется', async () => {
+    const { call } = setup();
+    const { base, fund } = await ledger(call);
+    const added = await call(1, 'POST', `${base}/funds`, { name: 'Ремонт', emoji: '🛠️', openingBalance: k(500), paceAlert: false });
+    expect(added.status).toBe(200);
+    const list = (await call(1, 'GET', `${base}/funds`)).body as any[];
+    expect(list.find((f) => f.id === added.body.id)).toMatchObject({ name: 'Ремонт', emoji: '🛠️', openingBalance: k(500), paceAlert: 0 });
+
+    const taken = await call(1, 'PATCH', `${base}/funds/${fund('Подарки')}`, { name: 'Ремонт' });
+    expect(taken.status).toBe(400);
+    expect(taken.body.error).toBe('Такой фонд уже есть.');
+    expect((await call(1, 'PATCH', `${base}/funds/${added.body.id}`, { name: 'Ремонт' })).status).toBe(200);
+  });
+});
+
 describe('начальный остаток вклада', () => {
   it('меняется в карточке вклада; закрытый первый месяц требует согласия на пересчёт', async () => {
     const { call } = setup();
