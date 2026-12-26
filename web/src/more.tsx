@@ -1,14 +1,14 @@
 import { useState } from 'react';
-import { ArchiveFund, archiveNote, restoreFund } from './archive';
 import { AdjustmentsScreen } from './adjustments';
 import { ChangesScreen } from './changes';
 import { AppearanceScreen, SettingsScreen } from './settings';
 import { NewLedger } from './App';
 import { api, confirmAction, openTelegramLink, telegram, useLoad, type Fund, type Ledger, type Me, type Member, type Summary } from './api';
-import { numberInput, dayMonth, fundLabel, memberLabel, money, parseMoney, today, toGroupedInput, toInput } from './format';
+import { fundLabel, money } from './format';
 import { useBack } from './back';
 import { AppLogins } from './login';
 import { EmojiPicker } from './emoji';
+import { Funds } from './funds';
 import { SentImports } from './imports';
 import { TagsManager } from './tags';
 import { Banner, Button, Field, Header, Spinner } from './ui';
@@ -444,47 +444,3 @@ function MemberScreen({ base, userId, onChanged, onBack }: { base: string; userI
     </>
   );
 }
-
-function Funds({ base, onChanged }: { base: string; onChanged: () => Promise<void> }) {
-  const { data, reload } = useLoad<Fund[]>(`${base}/funds`);
-  const { error, setError, run } = useAction(reload);
-  const [name, setName] = useState('');
-  const [archiving, setArchiving] = useState<Fund | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  if (archiving && data) {
-    return <ArchiveFund base={base} fund={archiving} funds={data} onBack={() => setArchiving(null)} onDone={async () => { setArchiving(null); setNotice(`«${archiving.name}» в архиве. Вернуть можно кнопкой ↺.`); await reload(); await onChanged(); }} />;
-  }
-  function saveOpening(f: Fund, text: string) {
-    const value = text.trim() === '' ? 0 : parseMoney(text);
-    if (value === null) return setError(`Проверь сумму в фонде «${f.name}»`);
-    if (value !== f.openingBalance) void run(() => api.patch(`${base}/funds/${f.id}`, { openingBalance: value }));
-  }
-
-  return (
-    <>
-      {error && <Banner kind="error">{error}</Banner>}
-      {notice && <Banner kind="ok">{notice}</Banner>}
-      <p className="muted small">Первая колонка: эмодзи фонда, по нажатию его можно выбрать или убрать. Колонка с суммой: сколько было накоплено в фонде на начало учёта в бюджете. Галочка: предупреждать, если фонд тратится быстрее нормы. Для разовых платежей, например садика, её лучше снять.</p>
-      <ul className="plan-list funds-list">
-        {data?.map((f) => (
-          <li key={f.id} className={f.archived ? 'archived' : ''}>
-            <EmojiPicker label={`Эмодзи фонда «${f.name}»`} value={f.emoji ?? ''} onChange={(emoji) => void run(async () => { await api.patch(`${base}/funds/${f.id}`, { emoji }); await onChanged(); })} />
-            <input aria-label="Название фонда" defaultValue={f.name} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== f.name) { const name = e.target.value; void run(async () => { await api.patch(`${base}/funds/${f.id}`, { name }); await onChanged(); }); } }} />
-            <input aria-label={`Стартовый остаток: ${f.name}`} inputMode="decimal" placeholder="0" defaultValue={toGroupedInput(f.openingBalance)} onInput={(e) => { e.currentTarget.value = numberInput(e.currentTarget.value, { minus: true }); }} onBlur={(e) => saveOpening(f, e.target.value)} />
-            <input type="checkbox" className="check" aria-label={`Предупреждать о темпе трат: ${f.name}`} checked={!!f.paceAlert} onChange={(e) => { const paceAlert = e.target.checked; void run(() => api.patch(`${base}/funds/${f.id}`, { paceAlert })); }} />
-            <button className="icon" aria-label={f.archived ? 'Вернуть фонд' : 'В архив'} title={f.archived ? 'Вернуть' : 'В архив'} onClick={() => {
-              if (!f.archived) return setArchiving(f);
-              void run(async () => { const text = await restoreFund(base, f); if (text) { setNotice(text); await onChanged(); } });
-            }}>{f.archived ? '↺' : '×'}</button>
-            {!!f.archived && <small className="muted fund-archive-note">{archiveNote(f)}</small>}
-          </li>
-        ))}
-      </ul>
-      <div className="inline-form">
-        <input aria-label="Новый фонд" placeholder="Новый фонд" value={name} onChange={(e) => setName(e.target.value)} />
-        <Button small onClick={async () => { if (await run(() => api.post(`${base}/funds`, { name }))) setName(''); }}>Добавить</Button>
-      </div>
-    </>
-  );
-}
-
