@@ -332,6 +332,34 @@ describe('участники', () => {
     expect((await ctx.call(2, 'PATCH', `${base}/members/2`, { settledUntil: '2026-10-25' })).status).toBe(403);
   });
 
+  it('расходы участника с последнего расчёта сходятся с долгом', async () => {
+    const ctx = setup();
+    const { base, fund } = await withMember(ctx);
+    const spend = (date: string, amount: number, comment: string) =>
+      ctx.call(2, 'POST', `${base}/entries`, { date, kind: 'expense', amount: k(amount), fundId: fund('Еда'), comment });
+    const unsettled = async (user = 1) => (await ctx.call(user, 'GET', `${base}/members/2/unsettled`)).body;
+    await spend('2026-10-05', 5_000, 'до расчёта');
+    expect(await unsettled()).toMatchObject({ since: null, spent: k(5_000), earlier: 0 });
+
+    // Выплатили не всё: 1000 осталось с прошлого раза. День расчёта входит в расчёт
+    await ctx.call(1, 'POST', `${base}/settlements`, { userId: 2, date: '2026-10-11', amount: k(4_000), settledUntil: '2026-10-11' });
+    await spend('2026-10-12', 700, 'хлеб');
+    await spend('2026-10-13', 300, 'молоко');
+    await spend('2026-10-14', -100, 'возврат');
+    const { body: removed } = await spend('2026-10-14', 50, 'лишнее');
+    await ctx.call(2, 'DELETE', `${base}/entries/${removed.id}`);
+    await ctx.call(1, 'POST', `${base}/entries`, { date: '2026-10-13', kind: 'expense', amount: k(900), fundId: fund('Еда'), comment: 'общие' });
+    await ctx.call(1, 'POST', `${base}/settlements`, { userId: 2, date: '2026-10-14', amount: k(200) });
+    const result = await unsettled();
+    expect(result.entries.map((e: any) => e.note)).toEqual(['возврат', 'молоко', 'хлеб']);
+    expect(result).toMatchObject({ since: '2026-10-11', spent: k(900), paid: k(200), earlier: k(1_000), owed: k(1_700) });
+
+    // Участник видит только свои
+    expect((await unsettled(2)).spent).toBe(k(900));
+    expect((await ctx.call(2, 'GET', `${base}/members/1/unsettled`)).status).toBe(403);
+    expect((await ctx.call(1, 'GET', `${base}/members/99/unsettled`)).status).toBe(404);
+  });
+
   it('уведомления: выплата сразу, операции пакетом после тишины, можно отключить', async () => {
     const ctx = setup();
     const { base, fund } = await withMember(ctx);

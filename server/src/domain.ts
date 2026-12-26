@@ -464,6 +464,35 @@ export function memberDebts(db: Db, ledgerId: number): { userId: number; name: s
 }
 
 /**
+ * Расходы участника за свой счёт после даты последнего расчёта (без даты: все) и как из них складывается долг.
+ * День расчёта считается рассчитанным: `earlier` это всё, что осталось до него, в том числе внесённое задним числом
+ * и скрытое от смотрящего, поэтому earlier + расходы − выплаты всегда равно долгу.
+ */
+export function memberUnsettled(db: Db, ledgerId: number, userId: number, hidden: Set<number>) {
+  const debt = memberDebts(db, ledgerId).find((d) => d.userId === userId);
+  if (!debt) throw new DomainError('Участник не найден', 404);
+  const after = debt.settledUntil ?? '';
+  const entries = all<{ id: number; date: string; amount: number; fundId: number; fundName: string; note: string; autoCredit: number }>(
+    db,
+    `SELECT e.id, e.date, e.amount, e.fund_id fundId, f.name fundName, CASE WHEN e.comment <> '' THEN e.comment ELSE e.description END note, e.auto_credit autoCredit
+     FROM entries e JOIN funds f ON f.id = e.fund_id
+     WHERE e.ledger_id = ? AND e.paid_by = ? AND e.inactive_at IS NULL AND e.date > ? ORDER BY e.date DESC, e.id DESC`,
+    ledgerId,
+    userId,
+    after,
+  ).filter((e) => !hidden.has(e.fundId));
+  const spent = entries.reduce((sum, e) => sum + e.amount, 0);
+  const paid = get<{ total: number }>(
+    db,
+    'SELECT COALESCE(SUM(amount), 0) total FROM settlements WHERE ledger_id = ? AND user_id = ? AND inactive_at IS NULL AND date > ?',
+    ledgerId,
+    userId,
+    after,
+  )!.total;
+  return { since: debt.settledUntil, entries, spent, paid, earlier: debt.owed - spent + paid, owed: debt.owed };
+}
+
+/**
  * Начисление участнику: каждый открытый месяц в фонде есть расход на сумму плана, оплаченный участником.
  * Так остаток фонда остаётся нулевым, а долг базы растёт. Запись следует за планом и закрытые месяцы не трогает.
  */

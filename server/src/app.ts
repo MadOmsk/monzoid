@@ -10,7 +10,7 @@ import { all, get, run, tx, type Db } from './db.js';
 import { defaultFundEmoji, isEmojiOrEmpty } from './emoji.js';
 import { affectsTotals, changeDates, listChanges, logChange, requestChanges, revertChange, snapshot, type EntryState } from './changes.js';
 import { BACKUP_INTERVALS, backupSettings, sendBackup, updateBackupSettings, type DocumentSender } from './backup.js';
-import { assertWritable, buildReports, closeMonth, createVirtualMember, DomainError, ensurePlans, hiddenFundIds, isClosed, isVirtual, leaveLedger, leavePreview, memberDebts, mergeVirtualMember, paceAlerts, reopenMonth, stopCredits, syncCredits, ymOf } from './domain.js';
+import { assertWritable, buildReports, closeMonth, createVirtualMember, DomainError, ensurePlans, hiddenFundIds, isClosed, isVirtual, leaveLedger, leavePreview, memberDebts, memberUnsettled, mergeVirtualMember, paceAlerts, reopenMonth, stopCredits, syncCredits, ymOf } from './domain.js';
 import { applyDecisions, cancelImport, createImport, getImport, listOpenImports, listSentImports, revertImport, saveDraft, type UploadedFile } from './imports.js';
 import { listQueue, listRemoved, processQueue, removeQueued, restoreQueued } from './queue.js';
 import { listNotices } from './notifications.js';
@@ -1180,6 +1180,14 @@ export function buildApp(options: AppOptions) {
       isAdmin ? 1 : 0,
       userId,
     );
+  });
+
+  // Расходы участника с последнего расчёта: администратору по любому, остальным только свои
+  app.get(`${L}/members/:userId/unsettled`, async (req) => {
+    const { ledgerId, userId, isAdmin } = access(req);
+    const target = Number((req.params as any).userId);
+    if (!isAdmin && target !== userId) throw new DomainError('Это может только администратор', 403);
+    return memberUnsettled(db, ledgerId, target, hiddenFundIds(db, ledgerId, userId, isAdmin));
   });
 
   app.post(`${L}/settlements`, async (req) => {
