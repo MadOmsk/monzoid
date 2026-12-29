@@ -533,7 +533,9 @@ describe('участники', () => {
     const id = (await ctx.call(1, 'POST', `${base}/reminders`, { comment: 'Садик', amount: k(48_000), fundId: fund('Садик'), dueDate: '2026-11-25', remindAt: Date.parse('2026-11-24T04:00:00Z'), repeat: 'month' })).body.id;
 
     const candidates = async (rid: number, q = '') => (await ctx.call(1, 'GET', `${base}/reminders/${rid}/candidates${q}`)).body as { id: number; amountMatch: boolean }[];
-    expect((await candidates(id)).map((e) => [e.id, e.amountMatch])).toEqual([[exact, true], [near, false], [old, true], [other, false]]);
+    expect((await candidates(id)).map((e) => [e.id, e.amountMatch])).toEqual([[exact, true], [near, false], [other, false]]);
+    // Старше месяца не предлагается, но находится поиском
+    expect((await candidates(id, `?q=${encodeURIComponent('садик')}`)).map((e) => e.id)).toEqual([exact, near, old]);
     expect((await candidates(id, '?q=5000')).map((e) => e.id)).toEqual([other]);
     // Чужой платёж не виден
     expect((await ctx.call(2, 'GET', `${base}/reminders/${id}/candidates`)).status).toBe(404);
@@ -561,6 +563,62 @@ describe('участники', () => {
     expect((await candidates(once))[0]).toMatchObject({ id: other, amountMatch: true });
     expect((await ctx.call(1, 'POST', `${base}/reminders/${once}/paid`, { entryId: other })).status).toBe(200);
     expect(await list()).toHaveLength(1);
+  });
+
+  it('оплачено ранее в Telegram: операция выбирается кнопками, другая сумма переспрашивается', async () => {
+    const ctx = setup();
+    const { base, fund } = await withMember(ctx);
+    const spend = async (date: string, amount: number, fundName: string, comment: string) =>
+      (await ctx.call(1, 'POST', `${base}/entries`, { date, kind: 'expense', amount: k(amount), fundId: fund(fundName), comment })).body.id as number;
+    const exact = await spend('2026-11-12', 48_000, 'Садик', 'Садик');
+    const near = await spend('2026-11-15', 47_000, 'Садик', 'Садик и обед');
+    await spend('2026-10-05', 48_000, 'Садик', 'Садик старый');
+    const plan = { comment: 'Садик', amount: k(48_000), fundId: fund('Садик'), dueDate: '2026-11-25', remindAt: Date.parse('2026-11-24T04:00:00Z'), repeat: 'month' };
+    const id = (await ctx.call(1, 'POST', `${base}/reminders`, plan)).body.id;
+    const list = async () => (await ctx.call(1, 'GET', `${base}/reminders`)).body;
+
+    // Сообщение живёт как в Telegram: каждое нажатие меняет текст и кнопки
+    let text = 'Напоминание «Семья»: Садик';
+    let buttons: { text: string; callback_data?: string; url?: string }[] = [];
+    const io: BotIo = { send: async () => {}, edit: async (_c, _m, t, kb) => { text = t; buttons = (kb?.inline_keyboard.flat() ?? []) as typeof buttons; }, answer: async () => {}, download: async () => new Uint8Array(), botUsername: 'monzoid_bot' };
+    const tap = (user: number, data: string) => handleUpdate(ctx.db, io, { update_id: 1, callback_query: { id: 'c', from: { id: user }, data, message: { message_id: 5, chat: { id: user, type: 'private' }, text } } });
+    const datas = () => buttons.map((b) => b.callback_data ?? b.url);
+
+    await tap(1, `r:p:${id}`);
+    expect(datas()).toEqual([`r:e:${id}:${exact}`, `r:e:${id}:${near}`, 'https://t.me/monzoid_bot?startapp=go_entries_1', `r:b:${id}`]);
+    expect(buttons[0].text).toBe('12.11 · 48 000 ₸ · Садик');
+    await tap(1, `r:b:${id}`);
+    expect(text).toBe('Напоминание «Семья»: Садик');
+    expect(datas()).toEqual(expect.arrayContaining([`r:p:${id}`, `r:h:${id}`, `r:s:${id}`, `r:x:${id}`]));
+
+    // Другая сумма: сначала вопрос, отмечается только после согласия
+    await tap(1, `r:e:${id}:${near}`);
+    expect(text).toContain('платёж 48 000 ₸, операция 47 000 ₸');
+    expect((await list())[0].id).toBe(id);
+    expect(datas()).toEqual([`r:y:${id}:${near}`, `r:p:${id}`]);
+    await tap(1, `r:y:${id}:${near}`);
+    expect(text).toContain('Оплачено ранее: 15.11');
+    expect(text).not.toContain('Суммы не совпадают');
+    expect(buttons).toEqual([]);
+    const [next] = await list();
+    expect(next.dueDate).toBe('2026-12-25');
+
+    // Повторное нажатие и чужой человек ничего не меняют; занятая операция второй платёж не закрывает
+    await tap(1, `r:e:${id}:${exact}`);
+    expect(text).toContain('уже подтверждён или удалён');
+    await tap(2, `r:e:${next.id}:${exact}`);
+    expect(text).toContain('уже подтверждён или удалён');
+    await tap(1, `r:y:${next.id}:${near}`);
+    expect(text).toContain('уже закрыла другой платёж');
+    // В заблокированной базе отметить нельзя
+    await ctx.call(1, 'PATCH', base, { locked: true });
+    await tap(1, `r:e:${next.id}:${exact}`);
+    expect(text).toContain('заблокирован');
+    await ctx.call(1, 'PATCH', base, { locked: false });
+    expect((await list())[0].id).toBe(next.id);
+    // Совпавшая сумма отмечается сразу
+    await tap(1, `r:e:${next.id}:${exact}`);
+    expect((await list())[0].dueDate).toBe('2027-01-25');
   });
 
   it('оплачено ранее: платёж в валюте совпадает с расходом, проданным из его вклада', async () => {

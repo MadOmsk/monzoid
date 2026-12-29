@@ -110,6 +110,15 @@ export function paidCandidates(db: Db, v: Viewer, reminderId: number, entryId: n
     .map((x) => x.candidate);
 }
 
+/**
+ * С какой даты предлагать операции без поиска: месяц до сегодня, а у просроченного платежа месяц до его даты,
+ * иначе у давно висящего напоминания нужная операция пропала бы из списка. Старее находит только поиск.
+ */
+export function paidSince(db: Db, v: Viewer, reminderId: number, today = new Date().toISOString().slice(0, 10)): string {
+  const { due_date: due } = ownPlan(db, v, reminderId);
+  return new Date(Date.parse(due < today ? due : today) - 31 * 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Закрывает платёж внесённой ранее операцией; у повторяющегося ставит следующий раз по расписанию. */
 export function markPaid(db: Db, v: Viewer, reminderId: number, entryId: number, amountConfirmed: boolean): void {
   tx(db, () => {

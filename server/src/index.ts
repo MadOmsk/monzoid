@@ -42,7 +42,7 @@ await app.listen({ port, host: process.env.HOST ?? '0.0.0.0' });
 console.log(`Monzoid: http://localhost:${port}${devAuth ? ' (вход без Telegram включён)' : ''}`);
 startMarketUpdates(db, market);
 // Бот принимает выписки в личке; без токена (локальный запуск) не запускается
-if (botToken && process.env.BOT_POLLING !== '0') startBot(db, botToken);
+if (botToken && process.env.BOT_POLLING !== '0') startBot(db, botToken, process.env.BOT_USERNAME?.replace(/^@/, ''));
 // Уведомления участникам о выплатах и операциях
 if (botToken) startNotices(db, telegramSend(botToken, process.env.BOT_USERNAME?.replace(/^@/, '')));
 // Копия каждой базы её администраторам в Telegram по расписанию из настроек базы (по умолчанию раз в неделю)
