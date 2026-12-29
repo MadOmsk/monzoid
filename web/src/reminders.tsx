@@ -192,7 +192,7 @@ export function PaidEarlierScreen({ base, reminder, onClose }: { base: string; r
       <input type="search" className="entry-search" aria-label="Найти операцию" placeholder="Поиск: магазин, комментарий, тег, сумма" value={query} onChange={(e) => setQuery(e.target.value)} />
       {(error ?? loadError) && <Banner kind="error">{error ?? loadError}</Banner>}
       {!data && !loadError && <Spinner />}
-      {list?.length === 0 && <p className="muted">{search ? 'Ничего не нашлось.' : 'Подходящих операций нет.'}</p>}
+      {list?.length === 0 && <p className="muted">{search ? 'Ничего не нашлось.' : 'За последний месяц операций нет.'}</p>}
       <ul className="entry-list paid-list">
         {list?.map((e) => {
           const on = picked?.id === e.id;
@@ -213,6 +213,7 @@ export function PaidEarlierScreen({ base, reminder, onClose }: { base: string; r
           );
         })}
       </ul>
+      {data && !search && <p className="muted small">Здесь операции за последний месяц. Более старые найдёт поиск.</p>}
       <div className="paid-bar">
         <Button primary disabled={!picked} onClick={save}>{picked ? 'Отметить оплаченным' : 'Выбери операцию'}</Button>
       </div>

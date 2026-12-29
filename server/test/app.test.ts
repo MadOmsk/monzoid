@@ -533,7 +533,9 @@ describe('участники', () => {
     const id = (await ctx.call(1, 'POST', `${base}/reminders`, { comment: 'Садик', amount: k(48_000), fundId: fund('Садик'), dueDate: '2026-11-25', remindAt: Date.parse('2026-11-24T04:00:00Z'), repeat: 'month' })).body.id;
 
     const candidates = async (rid: number, q = '') => (await ctx.call(1, 'GET', `${base}/reminders/${rid}/candidates${q}`)).body as { id: number; amountMatch: boolean }[];
-    expect((await candidates(id)).map((e) => [e.id, e.amountMatch])).toEqual([[exact, true], [near, false], [old, true], [other, false]]);
+    expect((await candidates(id)).map((e) => [e.id, e.amountMatch])).toEqual([[exact, true], [near, false], [other, false]]);
+    // Старше месяца не предлагается, но находится поиском
+    expect((await candidates(id, `?q=${encodeURIComponent('садик')}`)).map((e) => e.id)).toEqual([exact, near, old]);
     expect((await candidates(id, '?q=5000')).map((e) => e.id)).toEqual([other]);
     // Чужой платёж не виден
     expect((await ctx.call(2, 'GET', `${base}/reminders/${id}/candidates`)).status).toBe(404);

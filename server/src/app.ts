@@ -23,7 +23,7 @@ import { BANKS } from './statements/common.js';
 import { BANK_BUILDS } from './statements/version.js';
 import { noteEntries, noteSettlement, scheduleNext, seriesFields, skipReminder } from './notify.js';
 import { checkRefund, checkRefunded } from './refunds.js';
-import { markPaid, paidCandidates } from './paid.js';
+import { markPaid, paidCandidates, paidSince } from './paid.js';
 import { archiveFund, archivePreview, lastArchive, restoreFund } from './archive.js';
 import { deleteTag, incomeCategories, incomeCategoryOptions, incomeSourceByEntry, listTags, normalizeTag, normalizeTags, renameTag, setAdjustmentTags, setEntryTags, suggestTags, tagStats } from './tags.js';
 
@@ -1287,13 +1287,16 @@ export function buildApp(options: AppOptions) {
     return { ok: true };
   });
 
-  // «Оплачено ранее»: операции, которыми мог быть оплачен платёж, самые подходящие первыми
+  // «Оплачено ранее»: операции за последний месяц, самые подходящие первыми; поиск идёт по всем
   app.get(`${L}/reminders/:id/candidates`, async (req) => {
     const ctx = access(req);
     const q = (req.query as any)?.q;
     const search = typeof q === 'string' ? q.trim().toLowerCase().slice(0, 100) : '';
-    const rows = paidCandidates(db, ctx, Number((req.params as any).id));
-    return (search ? rows.filter((e) => matchesSearch({ ...e, paidByName: null, earnedByName: null }, search)) : rows).slice(0, 50);
+    const id = Number((req.params as any).id);
+    const since = paidSince(db, ctx, id);
+    return paidCandidates(db, ctx, id)
+      .filter((e) => (search ? matchesSearch({ ...e, paidByName: null, earnedByName: null }, search) : e.date >= since))
+      .slice(0, 50);
   });
 
   app.post(`${L}/reminders/:id/paid`, async (req) => {
