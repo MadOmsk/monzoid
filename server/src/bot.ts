@@ -1,5 +1,6 @@
 import { all, get, type Db } from './db.js';
 import { reminderAction } from './notify.js';
+import { isPaidAction, noticeKeyboard, paidStep, type Keyboard } from './paidBot.js';
 import { issueCode } from './sessions.js';
 import { assignLedger, describe, enqueueStatement, queued } from './queue.js';
 import { BANK_LIST, parseStatement, StatementError, type ParsedStatement } from './statements/parse.js';
@@ -34,15 +35,14 @@ export interface TgUpdate {
   callback_query?: { id: string; from: TgUser; data?: string; message?: TgMessage };
 }
 
-type Button = { text: string; callback_data: string } | { text: string; url: string } | { text: string; copy_text: { text: string } };
-type Keyboard = { inline_keyboard: Button[][] };
-
 /** Всё, что бот делает снаружи. В тестах подменяется. */
 export interface BotIo {
   send(chatId: number, text: string, keyboard?: Keyboard): Promise<void>;
-  edit(chatId: number, messageId: number, text: string): Promise<void>;
+  edit(chatId: number, messageId: number, text: string, keyboard?: Keyboard): Promise<void>;
   answer(callbackId: string, text?: string): Promise<void>;
   download(fileId: string): Promise<Uint8Array>;
+  /** Имя бота для кнопок, открывающих приложение */
+  botUsername?: string;
   parse?(data: Uint8Array): Promise<ParsedStatement>;
 }
 
@@ -61,14 +61,21 @@ const queuedText = (what: string, ledger: string) =>
 export async function handleUpdate(db: Db, io: BotIo, update: TgUpdate): Promise<void> {
   const callback = update.callback_query;
   if (callback) {
-    const [kind, rawId, rawLedger] = (callback.data ?? '').split(':');
+    const [kind, rawId, rawLedger, rawEntry] = (callback.data ?? '').split(':');
+    // Текст напоминания без приписки, которую оставило прошлое нажатие
+    const text = (callback.message?.text ?? '').split('\n\n')[0];
+    // «Оплачено ранее»: выбор операции в этом же сообщении, приписка каждый раз заменяется
+    if (kind === 'r' && isPaidAction(rawId)) {
+      const step = paidStep(db, callback.from.id, rawId, Number(rawLedger), Number(rawEntry), io.botUsername);
+      await io.answer(callback.id);
+      if (callback.message) await io.edit(callback.message.chat.id, callback.message.message_id, step.note ? `${text}\n\n${step.note}` : text, step.keyboard);
+      return;
+    }
     // Кнопки под напоминанием о платеже: r:<действие>:<платёж>
     if (kind === 'r') {
       const result = reminderAction(db, callback.from.id, Number(rawLedger), rawId);
       await io.answer(callback.id, result);
-      if (callback.message) await io.edit(callback.message.chat.id, callback.message.message_id, `${callback.message.text ?? ''}
-
-${result}`);
+      if (callback.message) await io.edit(callback.message.chat.id, callback.message.message_id, `${text}\n\n${result}`);
       return;
     }
     const item = kind === 'q' ? queued(db, Number(rawId)) : undefined;
@@ -167,7 +174,7 @@ function telegramIo(token: string): BotIo & { poll(offset: number): Promise<TgUp
   };
   return {
     send: async (chat_id, text, reply_markup) => void (await call('sendMessage', { chat_id, text, reply_markup })),
-    edit: async (chat_id, message_id, text) => void (await call('editMessageText', { chat_id, message_id, text })),
+    edit: async (chat_id, message_id, text, reply_markup) => void (await call('editMessageText', { chat_id, message_id, text, reply_markup })),
     answer: async (callback_query_id, text) => void (await call('answerCallbackQuery', { callback_query_id, text })),
     download: async (file_id) => {
       const file = await call<{ file_path: string }>('getFile', { file_id });
@@ -186,23 +193,13 @@ function telegramIo(token: string): BotIo & { poll(offset: number): Promise<TgUp
 export function telegramSend(token: string, botUsername?: string) {
   const io = telegramIo(token);
   return (n: { chatId: number; text: string; ledgerId: number; screen: string; reminderId?: number; repeating?: boolean }) => {
-    const open = botUsername ? [[{ text: n.reminderId ? 'Подтвердить в Monzoid' : 'Открыть Monzoid', url: `https://t.me/${botUsername}?startapp=go_${n.screen}_${n.ledgerId}` }]] : [];
-    const remind = n.reminderId
-      ? [
-          [{ text: 'Через час', callback_data: `r:h:${n.reminderId}` }, { text: 'Завтра', callback_data: `r:d:${n.reminderId}` }],
-          n.repeating
-            ? [{ text: 'Пропустить раз', callback_data: `r:s:${n.reminderId}` }, { text: 'Удалить совсем', callback_data: `r:x:${n.reminderId}` }]
-            : [{ text: 'Удалить', callback_data: `r:x:${n.reminderId}` }],
-        ]
-      : [];
-    const rows = [...open, ...remind];
-    return io.send(n.chatId, n.text, rows.length ? { inline_keyboard: rows } : undefined);
+    return io.send(n.chatId, n.text, noticeKeyboard(n, botUsername));
   };
 }
 
 /** Опрос Telegram в фоне. Ошибка сети или одного сообщения не останавливает бота. */
-export function startBot(db: Db, token: string): void {
-  const io = telegramIo(token);
+export function startBot(db: Db, token: string, botUsername?: string): void {
+  const io = { ...telegramIo(token), botUsername };
   let offset = 0;
   const loop = async () => {
     for (;;) {

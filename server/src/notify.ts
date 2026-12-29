@@ -8,7 +8,7 @@ export const BATCH_QUIET_MS = 10 * 60 * 1000;
 export interface Notice { chatId: number; text: string; ledgerId: number; screen: 'settle' | 'entries'; /** Напоминание о платеже: под сообщением кнопки переноса и удаления */ reminderId?: number; repeating?: boolean }
 export type Send = (notice: Notice) => Promise<void>;
 
-const SYMBOLS: Record<string, string> = { KZT: '₸', RUB: '₽', USD: '$', EUR: '€' };
+export const SYMBOLS: Record<string, string> = { KZT: '₸', RUB: '₽', USD: '$', EUR: '€' };
 
 function money(tiyn: number, currency: string): string {
   const value = Math.round(Math.abs(tiyn) / 100).toLocaleString('ru-RU').replace(/ /g, ' ');
